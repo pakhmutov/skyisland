@@ -1,21 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Object3D, InstancedMesh, Color } from 'three';
+import { BLOCK_TYPES, solid, key, overlapsPlayer } from './world';
 import type { ThreeEvent } from '@react-three/fiber';
 
 const SIZE = 16;
 
-export const BLOCK_TYPES = [
-    { name: 'grass', color: '#4caf50' },
-    { name: 'dirt', color: '#8d6e63' },
-    { name: 'stone', color: '#9e9e9e' },
-    { name: 'wood', color: '#a1887f' },
-    { name: 'sand', color: '#e6d690' },
-];
-
 type Block = { x: number; y: number; z: number; type: number };
-
-export const solid = new Set<string>();
-export const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
 function generate(): Block[] {
     const list: Block[] = [];
@@ -68,6 +58,7 @@ export function Chunk({ selected }: { selected: number }) {
             const n = e.face.normal;
             const pos = { x: b.x + n.x, y: b.y + n.y, z: b.z + n.z };
             if (solid.has(key(pos.x, pos.y, pos.z))) return;
+            if (overlapsPlayer(pos.x, pos.y, pos.z)) return;
             setBlocks((prev) => [...prev, { ...pos, type: selected }]);
         }
     };

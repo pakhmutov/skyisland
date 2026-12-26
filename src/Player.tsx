@@ -2,11 +2,9 @@ import { useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { PointerLockControls } from '@react-three/drei';
 import { Vector3 } from 'three';
-import { solid, key } from './Chunk';
+import { solid, key, W, H, playerPos } from './world';
 
-const W = 0.3,
-    H = 1.8,
-    EYE = 1.6;
+const EYE = 1.6;
 const SPEED = 5,
     JUMP = 8,
     GRAVITY = 25,
@@ -78,6 +76,7 @@ export function Player() {
             v.set(0, 0, 0);
         }
         camera.position.set(p.x, p.y + EYE, p.z);
+        playerPos.copy(p);
     });
 
     return <PointerLockControls />;

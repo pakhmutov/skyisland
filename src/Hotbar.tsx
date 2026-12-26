@@ -1,4 +1,4 @@
-import { BLOCK_TYPES } from './Chunk';
+import { BLOCK_TYPES } from './world';
 
 export function Hotbar({ selected }: { selected: number }) {
     return (

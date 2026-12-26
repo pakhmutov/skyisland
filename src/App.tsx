@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Canvas, events } from '@react-three/fiber';
 import { Stats } from '@react-three/drei';
-import { Chunk, BLOCK_TYPES } from './Chunk';
+import { Chunk } from './Chunk';
+import { BLOCK_TYPES } from './world';
 import { Hotbar } from './Hotbar';
 import { Player } from './Player';
 
