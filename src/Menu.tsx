@@ -25,7 +25,7 @@ export function Menu() {
                 textAlign: 'center',
             }}
         >
-            <div style={{ display: 'grid', gap: 14, width: 'min(320px, 90vw)' }}>
+            <div style={{ display: 'grid', gap: 14, width: 'min(420px, 90vw)' }}>
                 <h1
                     style={{
                         margin: 0,
@@ -66,9 +66,15 @@ export function Menu() {
                     Play
                 </button>
                 <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6 }}>
-                    WASD move · Space jump · 1–6 or wheel pick a block
+                    WASD move · Space jump · double W sprint
                     <br />
-                    Left click break · Right click place · Esc menu
+                    Shift crouch · C crawl
+                    <br />
+                    1–6 or wheel pick a block
+                    <br />
+                    Left click break or push · Right click place
+                    <br />
+                    Esc menu
                 </p>
             </div>
         </div>

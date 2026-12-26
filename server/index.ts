@@ -1,21 +1,24 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { randomUUID } from 'node:crypto';
 // тот же генератор острова, что и у клиента
-import { BLOCK_TYPES, H, W, key, setBlock, solid } from '../src/world';
+import { BLOCK_TYPES, POSES, W, key, setBlock, solid } from '../src/world';
 
 const PORT = Number(process.env.PORT ?? 3001);
 const TICK = 50; // рассылаем позиции 20 раз в секунду
 const MAX_PLAYERS = 30;
-const EYE = 1.6;
 const REACH = 8; // у клиента 6, тут с запасом на задержку сети
+const PUSH_REACH = 4.5;
+const PUSH_COOLDOWN = 400,
+    SWING_COOLDOWN = 150; // мс
 const LIMIT = 64; // дальше от центра строить нельзя
 
-type Player = { x: number; y: number; z: number; ry: number; rx: number };
+type Player = { x: number; y: number; z: number; ry: number; rx: number; pose: number };
 type Edit = [x: number, y: number, z: number, type: number | null];
 
 // игрок появляется здесь после первого сообщения о своей позиции
 const players = new Map<string, Player>();
 const names = new Map<string, string>();
+const sockets = new Map<string, WebSocket>();
 // чем мир отличается от исходного острова
 const edits = new Map<string, Edit>();
 
@@ -31,20 +34,37 @@ wss.on('connection', (ws) => {
 
     // id выдаёт сервер, чтобы никто не мог притвориться другим
     const id = randomUUID();
+    sockets.set(id, ws);
+    const pushReady = cooldown(PUSH_COOLDOWN);
+    const swingReady = cooldown(SWING_COOLDOWN);
     ws.send(JSON.stringify({ t: 'hello', id, now: Date.now(), edits: [...edits.values()] }));
 
     ws.on('message', (raw) => {
         const m = parse(raw.toString());
         if (m?.t === 'move') onMove(id, m);
         if (m?.t === 'edit') onEdit(id, m);
+        if (m?.t === 'swing' && swingReady()) broadcast({ t: 'swing', id });
+        if (m?.t === 'push' && pushReady()) onPush(id, m.id);
         if (m?.t === 'name') onName(id, m.name);
     });
     ws.on('close', () => {
         players.delete(id);
         names.delete(id);
+        sockets.delete(id);
     });
     ws.on('error', () => ws.terminate());
 });
+
+// true не чаще, чем раз в ms
+function cooldown(ms: number) {
+    let last = 0;
+    return () => {
+        const now = Date.now();
+        if (now - last < ms) return false;
+        last = now;
+        return true;
+    };
+}
 
 function parse(raw: string) {
     try {
@@ -54,8 +74,29 @@ function parse(raw: string) {
     }
 }
 
-function onMove(id: string, { x, y, z, ry, rx }: Player) {
-    if ([x, y, z, ry, rx].every(Number.isFinite)) players.set(id, { x, y, z, ry, rx });
+function onMove(id: string, { x, y, z, ry, rx, pose }: Player) {
+    if ([x, y, z, ry, rx].every(Number.isFinite) && Number.isInteger(pose) && POSES[pose]) {
+        players.set(id, { x, y, z, ry, rx, pose });
+    }
+}
+
+// направление считает сервер, толкнуть можно только того, кто рядом
+function onPush(from: string, to: unknown) {
+    const a = players.get(from);
+    const b = typeof to === 'string' && to !== from ? players.get(to) : undefined;
+    if (!a || !b || Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) > PUSH_REACH) return;
+
+    let x = b.x - a.x,
+        z = b.z - a.z;
+    const length = Math.hypot(x, z);
+    if (length < 0.01) {
+        x = Math.sin(a.ry);
+        z = Math.cos(a.ry);
+    } else {
+        x /= length;
+        z /= length;
+    }
+    sockets.get(to as string)?.send(JSON.stringify({ t: 'push', x, z }));
 }
 
 function onName(id: string, name: unknown) {
@@ -83,7 +124,7 @@ function onEdit(
 // клиенту не верим: все правила проверяем здесь
 function isAllowed(p: Player, x: number, y: number, z: number, type: number | null) {
     if (![x, y, z].every((n) => Number.isInteger(n) && Math.abs(n) <= LIMIT)) return false;
-    if (Math.hypot(x - p.x, y - (p.y + EYE), z - p.z) > REACH) return false;
+    if (Math.hypot(x - p.x, y - (p.y + POSES[p.pose].eye), z - p.z) > REACH) return false;
 
     const taken = solid.has(key(x, y, z));
     if (type === null) return taken; // ломать можно только то, что есть
@@ -97,7 +138,7 @@ function overlaps(p: Player, x: number, y: number, z: number) {
         Math.abs(x - p.x) < 0.5 + W &&
         Math.abs(z - p.z) < 0.5 + W &&
         y + 0.5 > p.y &&
-        y - 0.5 < p.y + H
+        y - 0.5 < p.y + POSES[p.pose].h
     );
 }
 

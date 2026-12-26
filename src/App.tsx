@@ -3,6 +3,7 @@ import { Canvas } from '@react-three/fiber';
 import { Stats } from '@react-three/drei';
 import { Builder } from './Builder';
 import { Chunk } from './Chunk';
+import { Hand } from './Hand';
 import { Hotbar } from './Hotbar';
 import { Menu } from './Menu';
 import { Player } from './Player';
@@ -16,12 +17,12 @@ export default function App() {
     useEffect(() => {
         const count = BLOCK_TYPES.length;
         const onKey = (e: KeyboardEvent) => {
-            const n = Number(e.key) - 1;
+            const n = Number(e.code.replace('Digit', '')) - 1; // code, а не key: с Shift цифры превращаются в знаки
             if (document.pointerLockElement && n >= 0 && n < count) setSelected(n);
         };
         const onWheel = (e: WheelEvent) => {
             if (document.pointerLockElement)
-                setSelected((s) => (s + Math.sign(e.deltaY) + count) % count);
+                setSelected((s) => (s + Math.sign(e.deltaY || e.deltaX) + count) % count);
         };
         window.addEventListener('keydown', onKey);
         window.addEventListener('wheel', onWheel);
@@ -37,6 +38,7 @@ export default function App() {
                 <Chunk />
                 <Player />
                 <Builder selected={selected} />
+                <Hand />
                 <Players />
                 <Sky />
                 <Stats />

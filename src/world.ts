@@ -132,16 +132,26 @@ commitWorld();
 
 // ---------- игрок ----------
 export const W = 0.3;
-export const H = 1.8;
+export const STAND = 0,
+    CROUCH = 1,
+    CRAWL = 2;
+// рост, высота глаз и скорость в каждой позе
+export const POSES = [
+    { h: 1.8, eye: 1.6, speed: 5 },
+    { h: 1.5, eye: 1.3, speed: 2 },
+    { h: 0.8, eye: 0.6, speed: 1.6 },
+];
 export const playerPos = new Vector3();
+export const playerBody = { pose: STAND };
 
 export function overlapsPlayer(x: number, y: number, z: number) {
     const p = playerPos;
+    const { h } = POSES[playerBody.pose];
     return (
         x + 0.5 > p.x - W &&
         x - 0.5 < p.x + W &&
         y + 0.5 > p.y &&
-        y - 0.5 < p.y + H &&
+        y - 0.5 < p.y + h &&
         z + 0.5 > p.z - W &&
         z - 0.5 < p.z + W
     );
@@ -149,16 +159,24 @@ export function overlapsPlayer(x: number, y: number, z: number) {
 
 const E = 0.001;
 
-export function collides(p: Vector3) {
+export function collides(p: Vector3, h: number) {
     for (let x = Math.round(p.x - W + E); x <= Math.round(p.x + W - E); x++)
-        for (let y = Math.round(p.y + E); y <= Math.round(p.y + H - E); y++)
+        for (let y = Math.round(p.y + E); y <= Math.round(p.y + h - E); y++)
             for (let z = Math.round(p.z - W + E); z <= Math.round(p.z + W - E); z++)
                 if (solid.has(key(x, y, z))) return true;
     return false;
 }
 
 // ---------- прицел ----------
-export type Hit = { x: number; y: number; z: number; nx: number; ny: number; nz: number };
+export type Hit = {
+    x: number;
+    y: number;
+    z: number;
+    nx: number;
+    ny: number;
+    nz: number;
+    dist: number;
+};
 
 // идём по лучу из клетки в клетку до первого блока. n это сторона, в которую попали
 export function pickBlock(from: Vector3, dir: Vector3, reach: number): Hit | null {
@@ -177,6 +195,7 @@ export function pickBlock(from: Vector3, dir: Vector3, reach: number): Hit | nul
     let tz = sz ? (z + sz * 0.5 - from.z) / dir.z : Infinity;
 
     while (Math.min(tx, ty, tz) <= reach) {
+        const dist = Math.min(tx, ty, tz);
         let nx = 0,
             ny = 0,
             nz = 0;
@@ -193,7 +212,7 @@ export function pickBlock(from: Vector3, dir: Vector3, reach: number): Hit | nul
             tz += stepZ;
             nz = -sz;
         }
-        if (solid.has(key(x, y, z))) return { x, y, z, nx, ny, nz };
+        if (solid.has(key(x, y, z))) return { x, y, z, nx, ny, nz, dist };
     }
     return null;
 }

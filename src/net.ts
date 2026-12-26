@@ -1,12 +1,22 @@
 import { commitWorld, resetWorld, setBlock } from './world';
 
-export type Remote = { x: number; y: number; z: number; ry: number; rx: number };
+export type Remote = { x: number; y: number; z: number; ry: number; rx: number; pose: number };
 type Edit = [x: number, y: number, z: number, type: number | null];
 
 const URL = import.meta.env.VITE_WS_URL ?? `ws://${location.hostname}:3001`;
 
 // свежие позиции других игроков, читаем их каждый кадр
 export const remotes = new Map<string, Remote>();
+
+// когда кто последний раз махнул рукой, для анимации
+export const swings = new Map<string, number>();
+// толчок, который прилетел нам, его заберёт Player
+let push: { x: number; z: number } | null = null;
+export function takePush() {
+    const p = push;
+    push = null;
+    return p;
+}
 
 let socket: WebSocket | null = null;
 let myId = '';
@@ -66,6 +76,8 @@ export function connect() {
                 setBlock(...(m.edit as Edit));
                 commitWorld();
             }
+            if (m.t === 'swing') swings.set(m.id, performance.now());
+            if (m.t === 'push') push = { x: m.x, z: m.z };
             if (m.t === 'names') {
                 names = m.names;
                 updateRoster();
@@ -96,6 +108,9 @@ export const sendMove = (p: Remote) => send({ t: 'move', ...p });
 // type = null: сломать блок
 export const sendEdit = (x: number, y: number, z: number, type: number | null) =>
     send({ t: 'edit', x, y, z, type });
+
+export const sendSwing = () => send({ t: 'swing' });
+export const sendPush = (id: string) => send({ t: 'push', id });
 
 // ник помним в браузере, чтобы не вводить каждый раз
 export function loadName() {

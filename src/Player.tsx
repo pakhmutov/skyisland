@@ -1,13 +1,18 @@
 import { useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { PointerLockControls } from '@react-three/drei';
-import { Vector3 } from 'three';
-import { collides, playerPos } from './world';
+import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
+import { CRAWL, CROUCH, POSES, STAND, collides, playerBody, playerPos } from './world';
+import { takePush } from './net';
 
-const EYE = 1.6;
-const SPEED = 5,
-    JUMP = 8,
+const JUMP = 8,
     GRAVITY = 25;
+const SPRINT = 7.5,
+    DOUBLE_TAP = 300; // бег: два быстрых W, мс между нажатиями
+const PUSH_SPEED = 11,
+    PUSH_UP = 6;
+const FOV = 75,
+    SPRINT_FOV = 84;
 const SPAWN = new Vector3(8, 20, 8);
 
 export function Player() {
@@ -15,24 +20,39 @@ export function Player() {
     const pos = useRef(SPAWN.clone());
     const vel = useRef(new Vector3());
     const onGround = useRef(false);
+    const eye = useRef(POSES[STAND].eye);
+    const sprint = useRef(false);
+    const crawl = useRef(false);
 
     useEffect(() => {
+        let lastW = 0;
         const down = (e: KeyboardEvent) => {
             // пока открыто меню, буквы идут в поле с ником, а не в игру
-            if (document.pointerLockElement) keys.current[e.code] = true;
+            if (!document.pointerLockElement || e.repeat) return;
+            keys.current[e.code] = true;
+            if (e.code === 'KeyC') crawl.current = !crawl.current;
+            if (e.code === 'Space') crawl.current = false;
+            if (e.code === 'KeyW') {
+                if (e.timeStamp - lastW < DOUBLE_TAP) sprint.current = true;
+                lastW = e.timeStamp;
+            }
         };
         const up = (e: KeyboardEvent) => {
             keys.current[e.code] = false;
+            if (e.code === 'KeyW') sprint.current = false;
         };
         const release = () => {
             keys.current = {};
+            sprint.current = false;
         };
         window.addEventListener('keydown', down);
         window.addEventListener('keyup', up);
+        window.addEventListener('blur', release);
         document.addEventListener('pointerlockchange', release);
         return () => {
             window.removeEventListener('keydown', down);
             window.removeEventListener('keyup', up);
+            window.removeEventListener('blur', release);
             document.removeEventListener('pointerlockchange', release);
         };
     }, []);
@@ -43,6 +63,12 @@ export function Player() {
         const p = pos.current;
         const v = vel.current;
 
+        // поза: если над головой блок, остаёмся пригнувшись
+        let pose = crawl.current ? CRAWL : k.ShiftLeft ? CROUCH : STAND;
+        while (pose < playerBody.pose && collides(p, POSES[pose].h)) pose++;
+        playerBody.pose = pose;
+        const { h, eye: eyeHeight, speed } = POSES[pose];
+
         const forward = camera.getWorldDirection(new Vector3()).setY(0).normalize();
         const right = new Vector3().crossVectors(forward, camera.up).normalize();
 
@@ -51,20 +77,35 @@ export function Player() {
         if (k.KeyS) move.sub(forward);
         if (k.KeyD) move.add(right);
         if (k.KeyA) move.sub(right);
-        move.normalize().multiplyScalar(SPEED * dt);
+        const running = sprint.current && pose === STAND;
+        move.normalize().multiplyScalar(running ? SPRINT : speed);
 
-        if (k.Space && onGround.current) v.y = JUMP;
+        // нас толкнули
+        const push = takePush();
+        if (push) v.set(push.x * PUSH_SPEED, PUSH_UP, push.z * PUSH_SPEED);
+
+        if (k.Space && onGround.current && pose !== CRAWL) v.y = JUMP;
         v.y -= GRAVITY * dt;
 
-        p.x += move.x;
-        if (collides(p)) p.x -= move.x;
-        p.z += move.z;
-        if (collides(p)) p.z -= move.z;
+        // на корточках не падаем с края: шаг в пустоту отменяем
+        const careful = pose === CROUCH && onGround.current && v.y < 0;
+        const tryMove = (axis: 'x' | 'z') => {
+            const before = p[axis];
+            p[axis] += (move[axis] + v[axis]) * dt;
+            const noFloor = careful && !collides(new Vector3(p.x, p.y - 0.2, p.z), h);
+            if (collides(p, h) || noFloor) p[axis] = before;
+        };
+        tryMove('x');
+        tryMove('z');
+        // толчок гаснет, на земле быстрее
+        const friction = Math.exp(-(onGround.current ? 8 : 2) * dt);
+        v.x *= friction;
+        v.z *= friction;
 
         const dy = v.y * dt;
         p.y += dy;
         onGround.current = false;
-        if (collides(p)) {
+        if (collides(p, h)) {
             p.y -= dy;
             if (v.y < 0) onGround.current = true;
             v.y = 0;
@@ -74,8 +115,24 @@ export function Player() {
             p.copy(SPAWN);
             v.set(0, 0, 0);
         }
-        camera.position.set(p.x, p.y + EYE, p.z);
+
+        eye.current = MathUtils.damp(eye.current, eyeHeight, 14, dt);
+        camera.position.set(p.x, p.y + eye.current, p.z);
         playerPos.copy(p);
+
+        // на бегу обзор чуть шире, так ощущается скорость
+        if (camera instanceof PerspectiveCamera) {
+            const fov = MathUtils.damp(
+                camera.fov,
+                running && move.lengthSq() > 0 ? SPRINT_FOV : FOV,
+                10,
+                dt,
+            );
+            if (Math.abs(fov - camera.fov) > 0.01) {
+                camera.fov = fov;
+                camera.updateProjectionMatrix();
+            }
+        }
     });
 
     // мышку захватывает только кнопка Play

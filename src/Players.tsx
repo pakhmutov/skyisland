@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { CanvasTexture, Group, MathUtils, SRGBColorSpace, Vector3 } from 'three';
-import { connect, getRoster, remotes, sendMove, subscribe } from './net';
-import { playerPos } from './world';
+import { connect, getRoster, remotes, sendMove, subscribe, swings } from './net';
+import { swingAngle } from './swing';
+import { CRAWL, CROUCH, POSES, playerBody, playerPos } from './world';
 
 const SEND_EVERY = 0.05; // шлём свою позицию 20 раз в секунду
 const SHIRTS = ['#e53935', '#1e88e5', '#fdd835', '#8e24aa', '#fb8c00', '#00acc1'];
@@ -42,7 +43,7 @@ function NameTag({ name }: { name: string }) {
     useEffect(() => () => texture.dispose(), [texture]);
 
     return (
-        <sprite position={[0, 2.15, 0]} scale={[width * 0.3, 0.3, 1]}>
+        <sprite scale={[width * 0.3, 0.3, 1]}>
             <spriteMaterial map={texture} transparent depthWrite={false} />
         </sprite>
     );
@@ -50,12 +51,15 @@ function NameTag({ name }: { name: string }) {
 
 function Avatar({ id, name }: { id: string; name: string }) {
     const group = useRef<Group>(null);
+    const lean = useRef<Group>(null); // всё тело: ложится, когда ползём
+    const upper = useRef<Group>(null); // верх: наклоняется, когда присели
+    const tag = useRef<Group>(null);
     const head = useRef<Group>(null);
     const armL = useRef<Group>(null);
     const armR = useRef<Group>(null);
     const legL = useRef<Group>(null);
     const legR = useRef<Group>(null);
-    const walk = useRef({ ready: false, phase: 0, swing: 0 });
+    const walk = useRef({ ready: false, phase: 0, swing: 0, crouch: 0, crawl: 0 });
     const shirt = SHIRTS[parseInt(id.slice(0, 4), 16) % SHIRTS.length];
 
     useFrame((_, delta) => {
@@ -75,7 +79,23 @@ function Avatar({ id, name }: { id: string; name: string }) {
         // поворачиваемся по короткой стороне
         const turn = target.ry - g.rotation.y;
         g.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
-        head.current!.rotation.x += (-target.rx - head.current!.rotation.x) * k;
+
+        // плавно переходим между позами, 0 стоим, 1 полностью в позе
+        w.crouch = MathUtils.damp(w.crouch, target.pose === CROUCH ? 1 : 0, 14, delta);
+        w.crawl = MathUtils.damp(w.crawl, target.pose === CRAWL ? 1 : 0, 10, delta);
+        const tilt = w.crouch * 0.45;
+        const lying = w.crawl * (Math.PI / 2);
+        lean.current!.rotation.x = lying;
+        lean.current!.position.set(0, w.crawl * 0.2, w.crawl * -0.9);
+        upper.current!.rotation.x = tilt;
+        upper.current!.position.set(0, 0.7 - w.crouch * 0.12, w.crouch * -0.12);
+        head.current!.rotation.x = -target.rx - tilt - lying * 0.85;
+        tag.current!.position.y = MathUtils.damp(
+            tag.current!.position.y,
+            POSES[target.pose].h + 0.35,
+            12,
+            delta,
+        );
 
         // чем быстрее идёт, тем шире шаг
         const speed = w.ready ? Math.min(Math.hypot(dx, dz) / Math.max(delta, 0.001), 6) : 0;
@@ -83,41 +103,49 @@ function Avatar({ id, name }: { id: string; name: string }) {
         w.phase += speed * delta * 2.2;
         w.swing = MathUtils.damp(w.swing, Math.min(speed / 5, 1) * 0.8, 10, delta);
         const angle = Math.sin(w.phase) * w.swing;
-        armL.current!.rotation.x = legR.current!.rotation.x = angle;
-        armR.current!.rotation.x = legL.current!.rotation.x = -angle;
+        const reach = w.crawl * -2.7; // ползком руки вытянуты вперёд
+        legL.current!.rotation.x = -angle;
+        legR.current!.rotation.x = angle;
+        armL.current!.rotation.x = reach + angle;
+        armR.current!.rotation.x = reach - angle - swingAngle(swings.get(id));
     });
 
     return (
         <group ref={group}>
-            <group ref={head} position={[0, 1.35, 0]}>
-                <Box at={[0, 0.22, 0]} size={[0.45, 0.45, 0.45]} color={SKIN} />
-                <Box at={[0, 0.4, 0]} size={[0.47, 0.14, 0.47]} color={HAIR} />
-                <Box at={[-0.1, 0.22, 0.225]} size={[0.08, 0.07, 0.02]} color="#1b1b3a" />
-                <Box at={[0.1, 0.22, 0.225]} size={[0.08, 0.07, 0.02]} color="#1b1b3a" />
-                <Box at={[0, 0.09, 0.225]} size={[0.14, 0.04, 0.02]} color="#9c6644" />
+            <group ref={lean}>
+                <group ref={upper} position={[0, 0.7, 0]}>
+                    <group ref={head} position={[0, 0.65, 0]}>
+                        <Box at={[0, 0.22, 0]} size={[0.45, 0.45, 0.45]} color={SKIN} />
+                        <Box at={[0, 0.4, 0]} size={[0.47, 0.14, 0.47]} color={HAIR} />
+                        <Box at={[-0.1, 0.22, 0.225]} size={[0.08, 0.07, 0.02]} color="#1b1b3a" />
+                        <Box at={[0.1, 0.22, 0.225]} size={[0.08, 0.07, 0.02]} color="#1b1b3a" />
+                        <Box at={[0, 0.09, 0.225]} size={[0.14, 0.04, 0.02]} color="#9c6644" />
+                    </group>
+                    <Box at={[0, 0.32, 0]} size={[0.45, 0.66, 0.25]} color={shirt} />
+
+                    {/* конечности крутятся вокруг плеча и бедра, поэтому кубики опущены вниз от центра группы */}
+                    {[
+                        { ref: armL, x: 0.325 },
+                        { ref: armR, x: -0.325 },
+                    ].map(({ ref, x }) => (
+                        <group key={x} ref={ref} position={[x, 0.62, 0]}>
+                            <Box at={[0, -0.12, 0]} size={[0.2, 0.3, 0.24]} color={shirt} />
+                            <Box at={[0, -0.45, 0]} size={[0.19, 0.36, 0.23]} color={SKIN} />
+                        </group>
+                    ))}
+                </group>
+                {[
+                    { ref: legL, x: 0.115 },
+                    { ref: legR, x: -0.115 },
+                ].map(({ ref, x }) => (
+                    <group key={x} ref={ref} position={[x, 0.7, 0]}>
+                        <Box at={[0, -0.35, 0]} size={[0.215, 0.7, 0.24]} color={PANTS} />
+                    </group>
+                ))}
             </group>
-            <Box at={[0, 1.02, 0]} size={[0.45, 0.66, 0.25]} color={shirt} />
-
-            {/* конечности крутятся вокруг плеча и бедра, поэтому кубики опущены вниз от центра группы */}
-            {[
-                { ref: armL, x: 0.325 },
-                { ref: armR, x: -0.325 },
-            ].map(({ ref, x }) => (
-                <group key={x} ref={ref} position={[x, 1.32, 0]}>
-                    <Box at={[0, -0.12, 0]} size={[0.2, 0.3, 0.24]} color={shirt} />
-                    <Box at={[0, -0.45, 0]} size={[0.19, 0.36, 0.23]} color={SKIN} />
-                </group>
-            ))}
-            {[
-                { ref: legL, x: 0.115 },
-                { ref: legR, x: -0.115 },
-            ].map(({ ref, x }) => (
-                <group key={x} ref={ref} position={[x, 0.7, 0]}>
-                    <Box at={[0, -0.35, 0]} size={[0.215, 0.7, 0.24]} color={PANTS} />
-                </group>
-            ))}
-
-            <NameTag name={name} />
+            <group ref={tag} position={[0, 2.15, 0]}>
+                <NameTag name={name} />
+            </group>
         </group>
     );
 }
@@ -139,6 +167,7 @@ export function Players() {
             z: playerPos.z,
             ry: Math.atan2(look.x, look.z),
             rx: Math.asin(MathUtils.clamp(look.y, -1, 1)),
+            pose: playerBody.pose,
         });
     });
 
