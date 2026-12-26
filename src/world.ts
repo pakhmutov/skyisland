@@ -26,7 +26,9 @@ const GRASS = 0,
     STONE = 2,
     WOOD = 3,
     SAND = 4,
-    LEAVES = 5;
+    LEAVES = 5,
+    STONE_BRICKS = 9,
+    YELLOW = 14;
 
 // near: 27 бит, какие клетки вокруг заняты. По ним шейдер темнит углы
 export type Block = { x: number; y: number; z: number; type: number; near: number };
@@ -88,8 +90,22 @@ const TREES = [
     [25, 14],
     [-28, -8],
     [4, 26],
-    [0, -8],
+    [0, -19],
 ];
+
+// ---------- гора в центре ----------
+export const HILL_TOP = 10; // высота верхних блоков площадки
+export const HILL_SIZE = 2; // площадка 5 на 5: столько блоков от центра
+const HILL_SAFE = 6; // ближе к центру ничего нельзя ломать и строить
+
+export const isProtected = (x: number, z: number) =>
+    Math.abs(x) <= HILL_SAFE && Math.abs(z) <= HILL_SAFE;
+
+// верхний твёрдый блок в этой точке
+export function groundAt(x: number, z: number) {
+    for (let y = 40; y > -40; y--) if (solid.has(key(x, y, z))) return y;
+    return 0;
+}
 
 // верх и низ острова в точке, null если там пустота
 function column(x: number, z: number) {
@@ -130,6 +146,16 @@ function generate() {
                 }
         }
         for (let dy = 1; dy <= 4; dy++) solid.set(key(x, c.top + dy, z), WOOD);
+    }
+
+    // ступенчатая гора: каждый слой на блок шире верхнего, пока не упрётся в землю
+    for (let y = HILL_TOP; y > -5; y--) {
+        const half = HILL_SIZE + (HILL_TOP - y);
+        for (let x = -half; x <= half; x++)
+            for (let z = -half; z <= half; z++) {
+                const gold = y === HILL_TOP && Math.max(Math.abs(x), Math.abs(z)) === 1;
+                if (!solid.has(key(x, y, z))) solid.set(key(x, y, z), gold ? YELLOW : STONE_BRICKS);
+            }
     }
 
     for (const k of solid.keys()) {

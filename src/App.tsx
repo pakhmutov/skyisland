@@ -4,6 +4,7 @@ import { Stats } from '@react-three/drei';
 import { Builder } from './Builder';
 import { Chunk } from './Chunk';
 import { Hand } from './Hand';
+import { Hill } from './Hill';
 import { Hotbar } from './Hotbar';
 import { Hud } from './Hud';
 import { InventoryPanel } from './InventoryPanel';
@@ -12,6 +13,7 @@ import { OtherDigs } from './OtherDigs';
 import { Particles } from './Particles';
 import { Player } from './Player';
 import { Players } from './Players';
+import { Scoreboard } from './Scoreboard';
 import { Sky } from './Sky';
 import { TouchControls } from './TouchControls';
 import { isPlaying, isTouch, subscribePlaying } from './input';
@@ -54,6 +56,7 @@ export default function App() {
                 <Builder item={item} />
                 <Hand item={item} />
                 <Particles />
+                <Hill />
                 <OtherDigs />
                 <Players />
                 <Sky />
@@ -77,6 +80,7 @@ export default function App() {
             )}
 
             <Hud />
+            <Scoreboard />
             {isTouch && <TouchControls />}
             {playing && <Hotbar />}
             <InventoryPanel />

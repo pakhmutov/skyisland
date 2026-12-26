@@ -116,6 +116,22 @@ export const onBreak = (fn: BreakListener) => {
 // какие блоки сейчас ломают другие игроки и с какого момента
 export const digs = new Map<string, { x: number; y: number; z: number; at: number }>();
 
+// король горы: кто сейчас держит, дерутся ли и сколько у кого очков, лучшие сверху
+export type Score = { id: string; name: string; score: number };
+type HillState = { king: string | null; fight: boolean; scores: Score[] };
+let hill: HillState = { king: null, fight: false, scores: [] };
+let winner: Omit<Score, 'id'> | null = null;
+const hillListeners = new Set<() => void>();
+export const getHill = () => hill;
+export const getWinner = () => winner;
+export const getMyId = () => myId;
+export const subscribeHill = (fn: () => void) => {
+    hillListeners.add(fn);
+    return () => {
+        hillListeners.delete(fn);
+    };
+};
+
 let socket: WebSocket | null = null;
 let myId = '';
 
@@ -181,7 +197,13 @@ export function connect() {
                 setBlock(x, y, z, type);
                 commitWorld();
             }
+            if (m.t === 'hill') {
+                hill = { king: m.king, fight: m.fight, scores: m.scores };
+                hillListeners.forEach((fn) => fn());
+            }
             if (m.t === 'reset') {
+                winner = m.winner;
+                hillListeners.forEach((fn) => fn());
                 resetAt = m.resetAt;
                 resetWorld();
                 commitWorld();

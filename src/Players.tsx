@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { CanvasTexture, Group, MathUtils, SRGBColorSpace, Vector3 } from 'three';
-import { connect, getRoster, onTick, remotes, sendMove, subscribe, swings } from './net';
+import {
+    connect,
+    getHill,
+    getRoster,
+    onTick,
+    remotes,
+    sendMove,
+    subscribe,
+    subscribeHill,
+    swings,
+} from './net';
 import { swingAngle } from './swing';
 import { HeldItem } from './HeldItem';
 import { EMPTY, STICK } from './rules';
@@ -51,7 +61,34 @@ function NameTag({ name }: { name: string }) {
     );
 }
 
+// корона у того, кто набрал больше всех
+function Crown() {
+    return (
+        <group position={[0, 0.5, 0]}>
+            <Box at={[0, 0.04, 0]} size={[0.5, 0.1, 0.5]} color="#f2b632" />
+            {[-0.2, 0, 0.2].flatMap((a) =>
+                [
+                    [a, -0.22],
+                    [a, 0.22],
+                    [-0.22, a],
+                    [0.22, a],
+                ].map(([x, z]) => (
+                    <Box
+                        key={`${x},${z}`}
+                        at={[x, 0.15, z]}
+                        size={[0.08, 0.14, 0.08]}
+                        color="#ffd766"
+                    />
+                )),
+            )}
+        </group>
+    );
+}
+
+const getLeader = () => getHill().scores[0]?.id;
+
 function Avatar({ id, name }: { id: string; name: string }) {
+    const leader = useSyncExternalStore(subscribeHill, getLeader) === id;
     const group = useRef<Group>(null);
     const lean = useRef<Group>(null); // всё тело: ложится, когда ползём
     const upper = useRef<Group>(null); // верх: наклоняется, когда присели
@@ -126,6 +163,7 @@ function Avatar({ id, name }: { id: string; name: string }) {
                         <Box at={[-0.1, 0.22, 0.225]} size={[0.08, 0.07, 0.02]} color="#1b1b3a" />
                         <Box at={[0.1, 0.22, 0.225]} size={[0.08, 0.07, 0.02]} color="#1b1b3a" />
                         <Box at={[0, 0.09, 0.225]} size={[0.14, 0.04, 0.02]} color="#9c6644" />
+                        {leader && <Crown />}
                     </group>
                     <Box at={[0, 0.32, 0]} size={[0.45, 0.66, 0.25]} color={shirt} />
 

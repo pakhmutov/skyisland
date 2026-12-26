@@ -3,7 +3,19 @@ import sirv from 'sirv';
 import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 // тот же генератор острова, что и у клиента
-import { BLOCK_TYPES, POSES, W, key, resetWorld, setBlock, solid } from '../src/world';
+import {
+    BLOCK_TYPES,
+    HILL_SIZE,
+    HILL_TOP,
+    POSES,
+    W,
+    isProtected,
+    key,
+    resetWorld,
+    setBlock,
+    solid,
+} from '../src/world';
+import { Bot } from './bots';
 import { EMPTY, PLACE_EVERY, STICK, pushOf } from '../src/rules';
 
 const PORT = Number(process.env.PORT ?? 3001);
@@ -18,6 +30,7 @@ const PUSH_REACH = 4.5;
 const SWING_COOLDOWN = 150; // мс
 const LAG = 150; // мс: на столько клиент может поспешить из-за скачков сети
 const RESET_EVERY = Number(process.env.RESET_MS ?? 60 * 60 * 1000); // откат мира раз в час
+const LIVELY = 3; // если людей меньше, добираем до этого числа ботами
 const LIMIT = 64; // дальше от центра строить нельзя
 
 type Player = {
@@ -38,6 +51,11 @@ const sessions = new Map<string, Session>();
 const players = new Map<string, Player>();
 const names = new Map<string, string>();
 const sockets = new Map<string, WebSocket>();
+// боты лежат и в players, поэтому для остальных они обычные игроки
+const bots = new Map<string, Bot>();
+// очки за гору. Ключ это браузер, а не подключение: перезашёл и продолжил
+const scores = new Map<string, { id: string; name: string; score: number }>();
+const hill = { king: null as string | null, fight: false };
 // чем мир отличается от исходного острова
 const edits = new Map<string, Edit>();
 // откат по часам, ровно в :00, поэтому перезапуск сервера таймер не сбивает
@@ -102,6 +120,7 @@ wss.on('connection', (ws, req) => {
             edits: [...edits.values()],
         }),
     );
+    ws.send(JSON.stringify({ t: 'hill', ...hill, scores: topScores() }));
 
     // пока null, человек сидит в меню: видит остров, но сделать ничего не может
     let sessionKey: string | null = null;
@@ -115,6 +134,7 @@ wss.on('connection', (ws, req) => {
         players.delete(id);
         names.delete(id);
         sockets.delete(id);
+        updateBots();
     };
 
     const join = (browserKey: unknown, name: unknown) => {
@@ -137,6 +157,9 @@ wss.on('connection', (ws, req) => {
         sockets.set(id, ws);
         ws.send(JSON.stringify({ t: 'joined', at }));
         onName(id, typeof name === 'string' ? name : '');
+        const saved = scores.get(browserKey);
+        if (saved) saved.id = id;
+        updateBots();
     };
 
     // живой ли клиент: раз в 30 секунд ждём ответ на ping
@@ -244,6 +267,7 @@ function onPush(from: string, to: unknown, power: number) {
         x /= length;
         z /= length;
     }
+    bots.get(to as string)?.push(x, z, power);
     sockets.get(to as string)?.send(JSON.stringify({ t: 'push', x, z, power }));
     return true;
 }
@@ -276,6 +300,8 @@ function isAllowed(p: Player, x: number, y: number, z: number, type: number | nu
     if (![x, y, z].every((n) => Number.isInteger(n) && Math.abs(n) <= LIMIT)) return false;
     if (Math.hypot(x - p.x, y - (p.y + POSES[p.pose].eye), z - p.z) > REACH) return false;
 
+    if (isProtected(x, z)) return false; // гора одна на всех
+
     const taken = solid.has(key(x, y, z));
     if (type === null) return taken; // ломать можно только то, что есть
 
@@ -292,15 +318,87 @@ function overlaps(p: Player, x: number, y: number, z: number) {
     );
 }
 
+// ---------- боты ----------
+// пустой остров ботами не греем, а с приходом людей лишние уходят
+function updateBots() {
+    const need = sessions.size === 0 ? 0 : Math.max(0, LIVELY - sessions.size);
+    if (bots.size === need) return;
+    while (bots.size < need) {
+        const bot = new Bot([...bots.values()].map((b) => b.name));
+        bots.set(bot.id, bot);
+        players.set(bot.id, bot.state);
+        names.set(bot.id, bot.name);
+    }
+    while (bots.size > need) {
+        const id = [...bots.keys()].at(-1)!;
+        bots.delete(id);
+        players.delete(id);
+        names.delete(id);
+        scores.delete(id);
+    }
+    broadcast({ t: 'names', names: Object.fromEntries(names) });
+}
+
+function moveBots(dt: number) {
+    for (const bot of bots.values()) {
+        const targets = [...players].map(([id, p]) => ({ id, x: p.x, y: p.y, z: p.z }));
+        const victim = bot.step(dt, targets);
+        players.set(bot.id, bot.state);
+        if (victim) {
+            broadcast({ t: 'swing', id: bot.id });
+            onPush(bot.id, victim, pushOf(STICK).power);
+        }
+    }
+}
+
+// ---------- король горы ----------
+function updateHill(dt: number) {
+    const edge = HILL_SIZE + 0.5 + W;
+    const top = HILL_TOP + 0.5;
+    const on = [...players].filter(
+        ([, p]) => Math.abs(p.x) < edge && Math.abs(p.z) < edge && p.y > top - 0.1 && p.y < top + 2,
+    );
+    hill.fight = on.length > 1;
+    hill.king = on.length === 1 ? on[0][0] : null;
+    if (hill.king === null) return;
+
+    const id = hill.king;
+    const owner = [...sessions].find(([, s]) => s.id === id)?.[0] ?? id;
+    const entry = scores.get(owner) ?? { id, name: '', score: 0 };
+    entry.name = names.get(id) ?? 'Player';
+    entry.score += dt;
+    scores.set(owner, entry);
+}
+const topScores = () =>
+    [...scores.values()]
+        .sort((a, b) => b.score - a.score)
+        .map((s) => ({ ...s, score: Math.floor(s.score) }));
+
+let last = Date.now();
+let hillSent = '';
 setInterval(() => {
-    if (Date.now() >= resetAt) {
+    // таймеры неточные, поэтому считаем, сколько времени прошло на самом деле
+    const now = Date.now();
+    const dt = Math.min((now - last) / 1000, 0.1);
+    last = now;
+
+    if (now >= resetAt) {
+        const [best] = topScores();
         edits.clear();
+        scores.clear();
         resetWorld();
         resetAt = nextReset();
-        broadcast({ t: 'reset', resetAt });
+        broadcast({ t: 'reset', resetAt, winner: best ?? null });
         for (const [ip, guest] of guests) if (guest.online === 0) guests.delete(ip);
     }
+
+    moveBots(dt);
+    updateHill(dt);
     broadcast({ t: 'state', players: Object.fromEntries(players) });
+    // очки целые, так что это уходит не чаще раза в секунду или когда на горе сменился хозяин
+    const text = JSON.stringify({ t: 'hill', ...hill, scores: topScores() });
+    if (text !== hillSent) broadcast(JSON.parse(text));
+    hillSent = text;
 }, TICK);
 
 http.listen(PORT, () => console.log(`Sky Island server on port ${PORT}`));

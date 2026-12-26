@@ -16,6 +16,7 @@ import {
     BLOCK_TYPES,
     POSES,
     W,
+    isProtected,
     key,
     overlapsPlayer,
     pickBlock,
@@ -101,7 +102,7 @@ export function Builder({ item }: { item: number }) {
         const x = hit.x + hit.nx,
             y = hit.y + hit.ny,
             z = hit.z + hit.nz;
-        if (solid.has(key(x, y, z)) || overlapsPlayer(x, y, z)) return;
+        if (isProtected(x, z) || solid.has(key(x, y, z)) || overlapsPlayer(x, y, z)) return;
         timers.current.place = now;
         sendEdit(x, y, z, item);
         swing();
@@ -111,7 +112,8 @@ export function Builder({ item }: { item: number }) {
     const keepDigging = (hit: Hit | null, dir: Vector3, delta: number) => {
         const active = isPlaying() && (buttons.current.left || touch.digging);
         const target = active ? pickPlayer(camera.position, dir) : null;
-        const type = hit ? solid.get(key(hit.x, hit.y, hit.z)) : undefined;
+        const type =
+            hit && !isProtected(hit.x, hit.z) ? solid.get(key(hit.x, hit.y, hit.z)) : undefined;
         if (!active || !hit || type === undefined || (target && target.dist < hit.dist)) {
             if (dig.current) sendUndig();
             dig.current = null;

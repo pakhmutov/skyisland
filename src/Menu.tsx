@@ -198,7 +198,9 @@ export function Menu() {
                     >
                         Sky Island
                     </h1>
-                    <p style={{ margin: 0 }}>Multiplayer voxel sandbox in your browser</p>
+                    <p style={{ margin: 0 }}>
+                        Build with others, or hold the hill in the center to score
+                    </p>
                     {otherTab && (
                         <p style={notice}>
                             You are already playing in another tab.
