@@ -31,15 +31,15 @@ function Avatar({ id }: { id: string }) {
 
     return (
         <group ref={group}>
-            <mesh position={[0, 0.35, 0]}>
+            <mesh castShadow position={[0, 0.35, 0]}>
                 <boxGeometry args={[0.45, 0.7, 0.25]} />
                 <meshStandardMaterial color="#37474f" />
             </mesh>
-            <mesh position={[0, 1, 0]}>
+            <mesh castShadow position={[0, 1, 0]}>
                 <boxGeometry args={[0.6, 0.6, 0.3]} />
                 <meshStandardMaterial color={shirt} />
             </mesh>
-            <mesh position={[0, 1.55, 0]}>
+            <mesh castShadow position={[0, 1.55, 0]}>
                 <boxGeometry args={[0.45, 0.45, 0.45]} />
                 <meshStandardMaterial color="#ffcc99" />
             </mesh>

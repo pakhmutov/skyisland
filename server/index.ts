@@ -30,7 +30,7 @@ wss.on('connection', (ws) => {
 
     // id выдаёт сервер, чтобы никто не мог притвориться другим
     const id = randomUUID();
-    ws.send(JSON.stringify({ t: 'hello', id, edits: [...edits.values()] }));
+    ws.send(JSON.stringify({ t: 'hello', id, now: Date.now(), edits: [...edits.values()] }));
 
     ws.on('message', (raw) => {
         const m = parse(raw.toString());

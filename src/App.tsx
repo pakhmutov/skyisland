@@ -6,6 +6,7 @@ import { BLOCK_TYPES } from './world';
 import { Hotbar } from './Hotbar';
 import { Player } from './Player';
 import { Players } from './Players';
+import { Sky } from './Sky';
 
 export default function App() {
     const [selected, setSelected] = useState(0);
@@ -30,12 +31,13 @@ export default function App() {
                         state.raycaster.setFromCamera(state.pointer, state.camera);
                     },
                 })}
+                flat
+                shadows="percentage"
             >
-                <ambientLight intensity={0.5} />
-                <directionalLight position={[5, 10, 5]} />
                 <Chunk selected={selected} />
                 <Player />
                 <Players />
+                <Sky />
                 <Stats />
             </Canvas>
 

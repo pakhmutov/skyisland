@@ -48,7 +48,13 @@ export function Chunk({ selected }: { selected: number }) {
     };
 
     return (
-        <instancedMesh ref={ref} args={[undefined, undefined, MAX]} onPointerDown={onPointerDown}>
+        <instancedMesh
+            ref={ref}
+            args={[undefined, undefined, MAX]}
+            onPointerDown={onPointerDown}
+            castShadow
+            receiveShadow
+        >
             <boxGeometry />
             <meshStandardMaterial />
         </instancedMesh>

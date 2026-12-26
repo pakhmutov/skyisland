@@ -11,6 +11,10 @@ export const remotes = new Map<string, Remote>();
 let socket: WebSocket | null = null;
 let myId = '';
 
+// время сервера в секундах: по нему у всех одинаковые день и ночь
+let clockShift = 0;
+export const serverNow = () => (Date.now() + clockShift) / 1000;
+
 // список id отдельно: React перерисуется, только когда кто-то зашёл или вышел
 let ids: string[] = [];
 const listeners = new Set<() => void>();
@@ -46,6 +50,7 @@ export function connect() {
             const m = JSON.parse(e.data);
             if (m.t === 'hello') {
                 myId = m.id;
+                clockShift = m.now - Date.now();
                 // чистый остров + всё, что на нём уже успели изменить
                 resetWorld();
                 for (const edit of m.edits as Edit[]) setBlock(...edit);
