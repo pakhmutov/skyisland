@@ -1,0 +1,83 @@
+import { commitWorld, resetWorld, setBlock } from './world';
+
+export type Remote = { x: number; y: number; z: number; ry: number };
+type Edit = [x: number, y: number, z: number, type: number | null];
+
+const URL = import.meta.env.VITE_WS_URL ?? `ws://${location.hostname}:3001`;
+
+// свежие позиции других игроков, читаем их каждый кадр
+export const remotes = new Map<string, Remote>();
+
+let socket: WebSocket | null = null;
+let myId = '';
+
+// список id отдельно: React перерисуется, только когда кто-то зашёл или вышел
+let ids: string[] = [];
+const listeners = new Set<() => void>();
+export const getIds = () => ids;
+export const subscribe = (fn: () => void) => {
+    listeners.add(fn);
+    return () => {
+        listeners.delete(fn);
+    };
+};
+
+function applyState(players: Record<string, Remote>) {
+    remotes.clear();
+    for (const [id, p] of Object.entries(players)) if (id !== myId) remotes.set(id, p);
+
+    const next = [...remotes.keys()];
+    if (next.join() !== ids.join()) {
+        ids = next;
+        listeners.forEach((fn) => fn());
+    }
+}
+
+// возвращает функцию, которая закрывает соединение
+export function connect() {
+    let stopped = false;
+    let timer = 0;
+
+    const open = () => {
+        const ws = new WebSocket(URL);
+        socket = ws;
+        ws.onmessage = (e) => {
+            if (socket !== ws) return;
+            const m = JSON.parse(e.data);
+            if (m.t === 'hello') {
+                myId = m.id;
+                // чистый остров + всё, что на нём уже успели изменить
+                resetWorld();
+                for (const edit of m.edits as Edit[]) setBlock(...edit);
+                commitWorld();
+            }
+            if (m.t === 'block') {
+                setBlock(...(m.edit as Edit));
+                commitWorld();
+            }
+            if (m.t === 'state') applyState(m.players);
+        };
+        ws.onclose = () => {
+            if (stopped) return;
+            applyState({});
+            timer = window.setTimeout(open, 1000); // сервер упал: пробуем снова
+        };
+    };
+    open();
+
+    return () => {
+        stopped = true;
+        clearTimeout(timer);
+        socket?.close();
+    };
+}
+
+function send(msg: object) {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
+}
+
+export const sendMove = (p: Remote) => send({ t: 'move', ...p });
+
+// type = null: сломать блок
+export const sendEdit = (x: number, y: number, z: number, type: number | null) =>
+    send({ t: 'edit', x, y, z, type });

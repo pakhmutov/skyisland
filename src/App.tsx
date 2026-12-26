@@ -5,6 +5,7 @@ import { Chunk } from './Chunk';
 import { BLOCK_TYPES } from './world';
 import { Hotbar } from './Hotbar';
 import { Player } from './Player';
+import { Players } from './Players';
 
 export default function App() {
     const [selected, setSelected] = useState(0);
@@ -34,6 +35,7 @@ export default function App() {
                 <directionalLight position={[5, 10, 5]} />
                 <Chunk selected={selected} />
                 <Player />
+                <Players />
                 <Stats />
             </Canvas>
 

@@ -102,7 +102,33 @@ function generate() {
         refresh(x, y, z);
     }
 }
-generate();
+
+// ---------- список для отрисовки ----------
+let list: Block[] = [];
+const listeners = new Set<() => void>();
+export const getBlocks = () => list;
+export const subscribeWorld = (fn: () => void) => {
+    listeners.add(fn);
+    return () => {
+        listeners.delete(fn);
+    };
+};
+
+// вызываем после изменений, чтобы Chunk перерисовался
+export function commitWorld() {
+    list = [...visible.values()];
+    listeners.forEach((fn) => fn());
+}
+
+// вернуть остров к исходному виду
+export function resetWorld() {
+    solid.clear();
+    visible.clear();
+    generate();
+}
+
+resetWorld();
+commitWorld();
 
 // ---------- игрок ----------
 export const W = 0.3;
