@@ -25,7 +25,7 @@ import {
 } from './world';
 import { PLACE_EVERY } from './rules';
 import { CRACKS } from './textures';
-import { remotes, sendDig, sendEdit, sendPush, sendSwing } from './net';
+import { remotes, sendDig, sendEdit, sendPush, sendSwing, sendUndig } from './net';
 import { isPlaying, isTouch, subscribePlaying, touch, touchActions } from './input';
 import { swingHand } from './swing';
 
@@ -113,6 +113,7 @@ export function Builder({ item }: { item: number }) {
         const target = active ? pickPlayer(camera.position, dir) : null;
         const type = hit ? solid.get(key(hit.x, hit.y, hit.z)) : undefined;
         if (!active || !hit || type === undefined || (target && target.dist < hit.dist)) {
+            if (dig.current) sendUndig();
             dig.current = null;
             return 0;
         }

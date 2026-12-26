@@ -8,6 +8,7 @@ import { Hotbar } from './Hotbar';
 import { Hud } from './Hud';
 import { InventoryPanel } from './InventoryPanel';
 import { Menu } from './Menu';
+import { OtherDigs } from './OtherDigs';
 import { Particles } from './Particles';
 import { Player } from './Player';
 import { Players } from './Players';
@@ -53,6 +54,7 @@ export default function App() {
                 <Builder item={item} />
                 <Hand item={item} />
                 <Particles />
+                <OtherDigs />
                 <Players />
                 <Sky />
                 {import.meta.env.DEV && <Stats />}

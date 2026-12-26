@@ -113,6 +113,9 @@ export const onBreak = (fn: BreakListener) => {
     };
 };
 
+// какие блоки сейчас ломают другие игроки и с какого момента
+export const digs = new Map<string, { x: number; y: number; z: number; at: number }>();
+
 let socket: WebSocket | null = null;
 let myId = '';
 
@@ -183,6 +186,9 @@ export function connect() {
                 resetWorld();
                 commitWorld();
             }
+            if (m.t === 'dig' && m.id !== myId)
+                digs.set(m.id, { x: m.x, y: m.y, z: m.z, at: performance.now() });
+            if (m.t === 'undig') digs.delete(m.id);
             if (m.t === 'swing') swings.set(m.id, performance.now());
             if (m.t === 'push') push = { x: m.x, z: m.z, power: m.power };
             if (m.t === 'joined') spawn = m.at;
@@ -238,6 +244,8 @@ export const sendEdit = (x: number, y: number, z: number, type: number | null) =
 export const sendSwing = () => send({ t: 'swing' });
 // начали ломать блок: сервер засекает время
 export const sendDig = (x: number, y: number, z: number) => send({ t: 'dig', x, y, z });
+// отпустили кнопку или отвели прицел
+export const sendUndig = () => send({ t: 'undig' });
 export const sendPush = (id: string) => send({ t: 'push', id });
 
 // ник помним в браузере, чтобы не вводить каждый раз

@@ -111,6 +111,7 @@ wss.on('connection', (ws, req) => {
         sessions.delete(sessionKey);
         sessionKey = null;
         guest.playing--;
+        broadcast({ t: 'undig', id });
         players.delete(id);
         names.delete(id);
         sockets.delete(id);
@@ -175,7 +176,16 @@ wss.on('connection', (ws, req) => {
             }
         }
         if (m?.t === 'swing' && swingReady()) broadcast({ t: 'swing', id });
-        if (m?.t === 'dig') dig = { key: key(m.x, m.y, m.z), at: Date.now() };
+        if (m?.t === 'dig') {
+            const player = players.get(id);
+            if (!player || !isAllowed(player, m.x, m.y, m.z, null)) return;
+            dig = { key: key(m.x, m.y, m.z), at: Date.now() };
+            broadcast({ t: 'dig', id, x: m.x, y: m.y, z: m.z }); // остальные увидят трещины
+        }
+        if (m?.t === 'undig' && dig.key) {
+            dig = { key: '', at: 0 };
+            broadcast({ t: 'undig', id });
+        }
         if (m?.t === 'push') {
             const { power, every } = pushOf(players.get(id)?.item ?? EMPTY);
             if (Date.now() - lastPush >= every && onPush(id, m.id, power)) lastPush = Date.now();
