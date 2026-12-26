@@ -35,6 +35,15 @@ export const showTired = () => {
 let resetAt = 0;
 export const getResetAt = () => resetAt;
 
+// тик сервера, 20 раз в секунду. Приходит даже в скрытую вкладку, где браузер не рисует кадры
+const tickListeners = new Set<() => void>();
+export const onTick = (fn: () => void) => {
+    tickListeners.add(fn);
+    return () => {
+        tickListeners.delete(fn);
+    };
+};
+
 let socket: WebSocket | null = null;
 let myId = '';
 
@@ -107,7 +116,10 @@ export function connect() {
                 names = m.names;
                 updateRoster();
             }
-            if (m.t === 'state') applyState(m.players);
+            if (m.t === 'state') {
+                applyState(m.players);
+                tickListeners.forEach((fn) => fn());
+            }
         };
         ws.onclose = () => {
             if (stopped) return;

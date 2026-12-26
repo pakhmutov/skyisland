@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { CanvasTexture, Group, MathUtils, SRGBColorSpace, Vector3 } from 'three';
-import { connect, getRoster, remotes, sendMove, subscribe, swings } from './net';
+import { connect, getRoster, onTick, remotes, sendMove, subscribe, swings } from './net';
 import { swingAngle } from './swing';
 import { CRAWL, CROUCH, POSES, playerBody, playerPos } from './world';
 
@@ -156,10 +156,9 @@ export function Players() {
 
     useEffect(() => connect(), []);
 
-    useFrame(({ camera }, delta) => {
-        elapsed.current += delta;
-        if (elapsed.current < SEND_EVERY) return;
-        elapsed.current = 0;
+    const camera = useThree((s) => s.camera);
+
+    const send = () => {
         const look = camera.getWorldDirection(new Vector3());
         sendMove({
             x: playerPos.x,
@@ -169,7 +168,21 @@ export function Players() {
             rx: Math.asin(MathUtils.clamp(look.y, -1, 1)),
             pose: playerBody.pose,
         });
+    };
+
+    useFrame((_, delta) => {
+        elapsed.current += delta;
+        if (elapsed.current < SEND_EVERY) return;
+        elapsed.current = 0;
+        send();
     });
+
+    // в скрытом окне кадров нет, шлём позицию по тику сервера
+    useEffect(() =>
+        onTick(() => {
+            if (document.hidden) send();
+        }),
+    );
 
     return roster.map((p) => <Avatar key={p.id} id={p.id} name={p.name} />);
 }
