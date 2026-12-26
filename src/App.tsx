@@ -42,7 +42,7 @@ export default function App() {
                 <Hand />
                 <Players />
                 <Sky />
-                <Stats />
+                {import.meta.env.DEV && <Stats />}
             </Canvas>
 
             <div

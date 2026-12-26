@@ -4,7 +4,10 @@ import { commitWorld, resetWorld, setBlock } from './world';
 export type Remote = { x: number; y: number; z: number; ry: number; rx: number; pose: number };
 type Edit = [x: number, y: number, z: number, type: number | null];
 
-const URL = import.meta.env.VITE_WS_URL ?? `ws://${location.hostname}:3001`;
+// при разработке сервер отдельно на 3001, в проде игра и вебсокеты на одном адресе
+const URL = import.meta.env.DEV
+    ? `ws://${location.hostname}:3001/ws`
+    : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
 
 // свежие позиции других игроков, читаем их каждый кадр
 export const remotes = new Map<string, Remote>();

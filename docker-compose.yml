@@ -1,0 +1,13 @@
+services:
+    skyisland:
+        build: .
+        restart: unless-stopped
+        environment:
+            TRUST_PROXY: '1'
+        networks:
+            - web
+        mem_limit: 512m
+
+networks:
+    web:
+        external: true

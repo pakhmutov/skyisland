@@ -1,5 +1,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
+import sirv from 'sirv';
 import { randomUUID } from 'node:crypto';
+import { createServer, type IncomingMessage } from 'node:http';
 // тот же генератор острова, что и у клиента
 import { BLOCK_TYPES, POSES, W, key, resetWorld, setBlock, solid } from '../src/world';
 import { ENERGY_MAX, refill } from '../src/rules';
@@ -7,6 +9,8 @@ import { ENERGY_MAX, refill } from '../src/rules';
 const PORT = Number(process.env.PORT ?? 3001);
 const TICK = 50; // рассылаем позиции 20 раз в секунду
 const MAX_PLAYERS = 30;
+const MAX_PER_IP = 5;
+const MAX_MESSAGES = 120; // сообщений в секунду, обычный клиент шлёт около 20
 const REACH = 8; // у клиента 6, тут с запасом на задержку сети
 const PUSH_REACH = 4.5;
 const PUSH_COOLDOWN = 400,
@@ -27,21 +31,53 @@ const edits = new Map<string, Edit>();
 const nextReset = () => (Math.floor(Date.now() / RESET_EVERY) + 1) * RESET_EVERY;
 let resetAt = nextReset();
 
-const wss = new WebSocketServer({ port: PORT, maxPayload: 1024 });
+// запас блоков привязан к IP, поэтому перезагрузка страницы его не восстанавливает
+type Guest = { value: number; at: number; online: number };
+const guests = new Map<string, Guest>();
+
+// в проде этот же процесс отдаёт собранную игру из dist
+const files = process.env.NODE_ENV === 'production' ? sirv('dist', { gzip: true }) : null;
+const http = createServer((req, res) => {
+    const notFound = () => {
+        res.statusCode = 404;
+        res.end('Not found');
+    };
+    if (files) files(req, res, notFound);
+    else notFound();
+});
+const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 1024 });
+
+// за прокси настоящий адрес приходит в заголовке. Верим ему, только если сами включили TRUST_PROXY
+function getIp(req: IncomingMessage) {
+    if (process.env.TRUST_PROXY === '1') {
+        const cloudflare = req.headers['cf-connecting-ip'];
+        if (typeof cloudflare === 'string') return cloudflare;
+        const last = req.headers['x-forwarded-for']?.toString().split(',').at(-1)?.trim();
+        if (last) return last;
+    }
+    return req.socket.remoteAddress ?? 'unknown';
+}
 
 function broadcast(msg: object) {
     const text = JSON.stringify(msg);
     for (const ws of wss.clients) if (ws.readyState === WebSocket.OPEN) ws.send(text);
 }
 
-wss.on('connection', (ws) => {
-    if (wss.clients.size > MAX_PLAYERS) return ws.close(1013, 'server is full');
+wss.on('connection', (ws, req) => {
+    ws.on('error', () => ws.terminate());
+
+    const ip = getIp(req);
+    const guest = guests.get(ip) ?? { value: ENERGY_MAX, at: Date.now(), online: 0 };
+    if (wss.clients.size > MAX_PLAYERS || guest.online >= MAX_PER_IP)
+        return ws.close(1013, 'server is full');
+    guests.set(ip, guest);
+    guest.online++;
 
     // id выдаёт сервер, чтобы никто не мог притвориться другим
     const id = randomUUID();
     sockets.set(id, ws);
     const pushReady = cooldown(PUSH_COOLDOWN);
-    const energy = { value: ENERGY_MAX, at: Date.now() };
+    const energyNow = () => refill(guest.value, (Date.now() - guest.at) / 1000);
     const swingReady = cooldown(SWING_COOLDOWN);
     ws.send(
         JSON.stringify({
@@ -49,21 +85,37 @@ wss.on('connection', (ws) => {
             id,
             now: Date.now(),
             resetAt,
-            energy: ENERGY_MAX,
+            energy: energyNow(),
             edits: [...edits.values()],
         }),
     );
 
+    // живой ли клиент: раз в 30 секунд ждём ответ на ping
+    let alive = true;
+    ws.on('pong', () => {
+        alive = true;
+    });
+    const heartbeat = setInterval(() => {
+        if (!alive) return ws.terminate();
+        alive = false;
+        ws.ping();
+    }, 30_000);
+
+    let messages = 0;
+    const counter = setInterval(() => {
+        messages = 0;
+    }, 1000);
+
     ws.on('message', (raw) => {
+        if (++messages > MAX_MESSAGES) return ws.terminate();
         const m = parse(raw.toString());
         if (m?.t === 'move') onMove(id, m);
         if (m?.t === 'edit') {
-            const now = Date.now();
-            const left = refill(energy.value, (now - energy.at) / 1000);
+            const left = energyNow();
             if (left >= 1 && onEdit(id, m)) {
-                energy.value = left - 1;
-                energy.at = now;
-                ws.send(JSON.stringify({ t: 'energy', value: energy.value }));
+                guest.value = left - 1;
+                guest.at = Date.now();
+                ws.send(JSON.stringify({ t: 'energy', value: guest.value }));
             }
         }
         if (m?.t === 'swing' && swingReady()) broadcast({ t: 'swing', id });
@@ -71,11 +123,13 @@ wss.on('connection', (ws) => {
         if (m?.t === 'name') onName(id, m.name);
     });
     ws.on('close', () => {
+        clearInterval(heartbeat);
+        clearInterval(counter);
+        guest.online--;
         players.delete(id);
         names.delete(id);
         sockets.delete(id);
     });
-    ws.on('error', () => ws.terminate());
 });
 
 // true не чаще, чем раз в ms
@@ -172,8 +226,12 @@ setInterval(() => {
         resetWorld();
         resetAt = nextReset();
         broadcast({ t: 'reset', resetAt });
+        for (const [ip, guest] of guests) if (guest.online === 0) guests.delete(ip);
     }
     broadcast({ t: 'state', players: Object.fromEntries(players) });
 }, TICK);
 
-console.log(`Sky Island server: ws://localhost:${PORT}`);
+http.listen(PORT, () => console.log(`Sky Island server on port ${PORT}`));
+
+// docker stop: закрываемся сразу, а не ждём 10 секунд
+process.on('SIGTERM', () => process.exit(0));

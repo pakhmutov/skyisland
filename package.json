@@ -8,13 +8,15 @@
         "build": "tsc -b && vite build",
         "lint": "eslint .",
         "preview": "vite preview",
-        "server": "tsx watch server/index.ts"
+        "server": "tsx watch server/index.ts",
+        "build:server": "esbuild server/index.ts --bundle --platform=node --target=node22 --outfile=dist-server/index.cjs"
     },
     "dependencies": {
         "@react-three/drei": "^10.7.9",
         "@react-three/fiber": "^9.8.2",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
+        "sirv": "^3.0.2",
         "three": "^0.188.0",
         "ws": "^8.23.4"
     },
