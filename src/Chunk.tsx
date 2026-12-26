@@ -14,6 +14,9 @@ export const BLOCK_TYPES = [
 
 type Block = { x: number; y: number; z: number; type: number };
 
+export const solid = new Set<string>();
+export const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
+
 function generate(): Block[] {
     const list: Block[] = [];
     for (let x = 0; x < SIZE; x++)
@@ -32,6 +35,8 @@ export function Chunk({ selected }: { selected: number }) {
     const [blocks, setBlocks] = useState(generate);
 
     useLayoutEffect(() => {
+        solid.clear();
+        blocks.forEach((b) => solid.add(key(b.x, b.y, b.z)));
         const mesh = ref.current!;
         const dummy = new Object3D();
         const color = new Color();
@@ -47,32 +52,28 @@ export function Chunk({ selected }: { selected: number }) {
         mesh.computeBoundingSphere();
     }, [blocks]);
 
-    const onClick = (e: ThreeEvent<MouseEvent>) => {
+    const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
         e.stopPropagation();
+        if (!document.pointerLockElement) return;
         const id = e.instanceId;
         if (id === undefined) return;
-        setBlocks((prev) => prev.filter((_, i) => i !== id));
-    };
 
-    const onContextMenu = (e: ThreeEvent<MouseEvent>) => {
-        e.stopPropagation();
-        e.nativeEvent.preventDefault();
-        const id = e.instanceId;
-        if (id === undefined || !e.face) return;
-        const b = blocks[id];
-        const n = e.face.normal;
-        const pos = { x: b.x + n.x, y: b.y + n.y, z: b.z + n.z };
-        if (blocks.some((o) => o.x === pos.x && o.y === pos.y && o.z === pos.z)) return;
-        setBlocks((prev) => [...prev, { ...pos, type: selected }]);
+        if (e.button === 0) {
+            setBlocks((prev) => prev.filter((_, i) => i !== id));
+            return;
+        }
+
+        if (e.button === 2 && e.face) {
+            const b = blocks[id];
+            const n = e.face.normal;
+            const pos = { x: b.x + n.x, y: b.y + n.y, z: b.z + n.z };
+            if (solid.has(key(pos.x, pos.y, pos.z))) return;
+            setBlocks((prev) => [...prev, { ...pos, type: selected }]);
+        }
     };
 
     return (
-        <instancedMesh
-            ref={ref}
-            args={[undefined, undefined, 20000]}
-            onClick={onClick}
-            onContextMenu={onContextMenu}
-        >
+        <instancedMesh ref={ref} args={[undefined, undefined, 20000]} onPointerDown={onPointerDown}>
             <boxGeometry />
             <meshStandardMaterial />
         </instancedMesh>

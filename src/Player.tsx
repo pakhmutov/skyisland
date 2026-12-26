@@ -1,0 +1,84 @@
+import { useEffect, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import { PointerLockControls } from '@react-three/drei';
+import { Vector3 } from 'three';
+import { solid, key } from './Chunk';
+
+const W = 0.3,
+    H = 1.8,
+    EYE = 1.6;
+const SPEED = 5,
+    JUMP = 8,
+    GRAVITY = 25,
+    E = 0.001;
+const SPAWN = new Vector3(8, 20, 8);
+
+function collides(p: Vector3) {
+    for (let x = Math.round(p.x - W + E); x <= Math.round(p.x + W - E); x++)
+        for (let y = Math.round(p.y + E); y <= Math.round(p.y + H - E); y++)
+            for (let z = Math.round(p.z - W + E); z <= Math.round(p.z + W - E); z++)
+                if (solid.has(key(x, y, z))) return true;
+    return false;
+}
+
+export function Player() {
+    const keys = useRef<Record<string, boolean>>({});
+    const pos = useRef(SPAWN.clone());
+    const vel = useRef(new Vector3());
+    const onGround = useRef(false);
+
+    useEffect(() => {
+        const down = (e: KeyboardEvent) => (keys.current[e.code] = true);
+        const up = (e: KeyboardEvent) => (keys.current[e.code] = false);
+        window.addEventListener('keydown', down);
+        window.addEventListener('keyup', up);
+        return () => {
+            window.removeEventListener('keydown', down);
+            window.removeEventListener('keyup', up);
+        };
+    }, []);
+
+    useFrame(({ camera }, delta) => {
+        const dt = Math.min(delta, 0.05);
+        const k = keys.current;
+        const p = pos.current;
+        const v = vel.current;
+
+        const forward = new Vector3();
+        camera.getWorldDirection(forward);
+        forward.y = 0;
+        forward.normalize();
+        const right = new Vector3().crossVectors(forward, camera.up).normalize();
+
+        const move = new Vector3();
+        if (k.KeyW) move.add(forward);
+        if (k.KeyS) move.sub(forward);
+        if (k.KeyD) move.add(right);
+        if (k.KeyA) move.sub(right);
+        move.normalize().multiplyScalar(SPEED * dt);
+
+        if (k.Space && onGround.current) v.y = JUMP;
+        v.y -= GRAVITY * dt;
+
+        p.x += move.x;
+        if (collides(p)) p.x -= move.x;
+        p.z += move.z;
+        if (collides(p)) p.z -= move.z;
+
+        p.y += v.y * dt;
+        onGround.current = false;
+        if (collides(p)) {
+            p.y -= v.y * dt;
+            if (v.y < 0) onGround.current = true;
+            v.y = 0;
+        }
+
+        if (p.y < -30) {
+            p.copy(SPAWN);
+            v.set(0, 0, 0);
+        }
+        camera.position.set(p.x, p.y + EYE, p.z);
+    });
+
+    return <PointerLockControls />;
+}
