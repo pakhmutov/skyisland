@@ -1,30 +1,35 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
-import { Object3D, InstancedMesh, Color } from 'three';
+import { InstancedBufferAttribute, InstancedMesh, Object3D } from 'three';
 import type { ThreeEvent } from '@react-three/fiber';
-import { BLOCK_TYPES, solid, key, getBlocks, subscribeWorld, overlapsPlayer } from './world';
+import { solid, key, getBlocks, subscribeWorld, overlapsPlayer } from './world';
 import { sendEdit } from './net';
+import { BLOCK_TILES, createBlockMaterial } from './textures';
 
 const MAX = 50000; // сколько блоков можем нарисовать
 const REACH = 6; // как далеко дотягивается рука
 
+const material = createBlockMaterial();
+const TILE_DATA = new Float32Array(MAX * 3);
+
 export function Chunk({ selected }: { selected: number }) {
     const ref = useRef<InstancedMesh>(null);
+    const tiles = useRef<InstancedBufferAttribute>(null);
     const blocks = useSyncExternalStore(subscribeWorld, getBlocks);
 
     useLayoutEffect(() => {
         const mesh = ref.current!;
         const dummy = new Object3D();
-        const color = new Color();
         mesh.count = Math.min(blocks.length, MAX);
         for (let i = 0; i < mesh.count; i++) {
             const b = blocks[i];
             dummy.position.set(b.x, b.y, b.z);
             dummy.updateMatrix();
             mesh.setMatrixAt(i, dummy.matrix);
-            mesh.setColorAt(i, color.set(BLOCK_TYPES[b.type].color));
+            const [top, side, bottom] = BLOCK_TILES[b.type];
+            tiles.current!.setXYZ(i, top, side, bottom);
         }
         mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        tiles.current!.needsUpdate = true;
         mesh.computeBoundingSphere();
     }, [blocks]);
 
@@ -50,13 +55,18 @@ export function Chunk({ selected }: { selected: number }) {
     return (
         <instancedMesh
             ref={ref}
-            args={[undefined, undefined, MAX]}
+            args={[undefined, material, MAX]}
             onPointerDown={onPointerDown}
             castShadow
             receiveShadow
         >
-            <boxGeometry />
-            <meshStandardMaterial />
+            <boxGeometry>
+                <instancedBufferAttribute
+                    ref={tiles}
+                    attach="attributes-tiles"
+                    args={[TILE_DATA, 3]}
+                />
+            </boxGeometry>
         </instancedMesh>
     );
 }

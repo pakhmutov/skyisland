@@ -165,7 +165,7 @@ export function Sky() {
             l.intensity = MathUtils.smoothstep(height, 0, 0.2) * 2.4;
         } else {
             l.color.copy(MOON);
-            l.intensity = MathUtils.smoothstep(-height, 0, 0.2) * 0.7;
+            l.intensity = MathUtils.smoothstep(-height, 0, 0.2) * 0.9;
         }
         // тени считаем только вокруг игрока
         l.target.position.copy(playerPos).round();
@@ -173,7 +173,7 @@ export function Sky() {
         l.position.copy(l.target.position).addScaledVector(sun, isDay ? 80 : -80);
 
         ambient.current!.color.lerpColors(AMBIENT_NIGHT, AMBIENT_DAY, day);
-        ambient.current!.intensity = MathUtils.lerp(0.7, 1.5, day);
+        ambient.current!.intensity = MathUtils.lerp(1.2, 1.5, day);
 
         // небо едет вместе с камерой, до него нельзя дойти
         dome.current!.position.copy(camera.position);

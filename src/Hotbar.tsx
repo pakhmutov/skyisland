@@ -1,4 +1,5 @@
 import { BLOCK_TYPES } from './world';
+import { BLOCK_ICONS } from './textures';
 
 export function Hotbar({ selected }: { selected: number }) {
     return (
@@ -9,32 +10,34 @@ export function Hotbar({ selected }: { selected: number }) {
                 left: '50%',
                 transform: 'translateX(-50%)',
                 display: 'flex',
-                gap: 6,
-                padding: 6,
-                background: 'rgba(0,0,0,0.4)',
-                borderRadius: 6,
+                gap: 4,
+                padding: 4,
+                background: 'rgba(0,0,0,0.45)',
+                pointerEvents: 'none',
             }}
         >
             {BLOCK_TYPES.map((b, i) => (
                 <div
                     key={b.name}
                     style={{
-                        width: 48,
-                        height: 48,
-                        background: b.color,
-                        border: i === selected ? '3px solid white' : '3px solid transparent',
-                        borderRadius: 4,
+                        width: 44,
+                        height: 44,
                         position: 'relative',
+                        backgroundImage: `url(${BLOCK_ICONS[i]})`,
+                        backgroundSize: 'cover',
+                        backgroundOrigin: 'border-box',
+                        imageRendering: 'pixelated',
+                        border: i === selected ? '4px solid white' : '4px solid rgba(0,0,0,0.35)',
                     }}
                 >
                     <span
                         style={{
                             position: 'absolute',
-                            top: 2,
-                            left: 4,
+                            top: 1,
+                            left: 3,
                             color: 'white',
-                            fontSize: 12,
-                            textShadow: '0 0 2px black',
+                            font: 'bold 12px monospace',
+                            textShadow: '1px 1px 0 black',
                         }}
                     >
                         {i + 1}
