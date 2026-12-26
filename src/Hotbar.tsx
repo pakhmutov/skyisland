@@ -1,14 +1,25 @@
-import { BLOCK_TYPES } from './world';
-import { BLOCK_ICONS } from './textures';
+import { useSyncExternalStore, type CSSProperties } from 'react';
+import { ItemIcon } from './ItemIcon';
 import { isTouch } from './input';
+import { getInventory, itemName, openInventory, selectSlot, subscribeInventory } from './inventory';
 
-export function Hotbar({
-    selected,
-    onSelect,
-}: {
-    selected: number;
-    onSelect: (i: number) => void;
-}) {
+// ячейки ужимаются, чтобы девять штук влезли и в телефон
+const slot: CSSProperties = {
+    width: 'min(44px, 8vw)',
+    height: 'min(44px, 8vw)',
+    boxSizing: 'border-box',
+    padding: 3,
+    position: 'relative',
+    borderWidth: 3,
+    borderStyle: 'solid',
+    borderColor: 'rgba(0,0,0,0.35)',
+    background: 'rgba(255,255,255,0.12)',
+};
+
+export function Hotbar() {
+    const { slots, selected } = useSyncExternalStore(subscribeInventory, getInventory);
+    const name = itemName(slots[selected]);
+
     return (
         <div
             style={{
@@ -16,45 +27,44 @@ export function Hotbar({
                 bottom: 'calc(12px + env(safe-area-inset-bottom))',
                 left: '50%',
                 transform: 'translateX(-50%)',
-                display: 'flex',
-                gap: 4,
-                padding: 4,
-                background: 'rgba(0,0,0,0.45)',
-                pointerEvents: isTouch ? 'auto' : 'none', // на телефоне блок выбираем тапом
+                pointerEvents: isTouch ? 'auto' : 'none', // на телефоне выбираем тапом
                 touchAction: 'none',
+                color: 'white',
+                font: 'bold 12px monospace',
+                textShadow: '1px 1px 0 black',
             }}
         >
-            {BLOCK_TYPES.map((b, i) => (
-                <div
-                    key={b.name}
-                    onPointerDown={() => onSelect(i)}
-                    style={{
-                        width: 44,
-                        height: 44,
-                        position: 'relative',
-                        backgroundImage: `url(${BLOCK_ICONS[i]})`,
-                        backgroundSize: 'cover',
-                        backgroundOrigin: 'border-box',
-                        imageRendering: 'pixelated',
-                        border: i === selected ? '4px solid white' : '4px solid rgba(0,0,0,0.35)',
-                    }}
-                >
-                    {!isTouch && (
-                        <span
-                            style={{
-                                position: 'absolute',
-                                top: 1,
-                                left: 3,
-                                color: 'white',
-                                font: 'bold 12px monospace',
-                                textShadow: '1px 1px 0 black',
-                            }}
-                        >
-                            {i + 1}
-                        </span>
-                    )}
-                </div>
-            ))}
+            {/* key перезапускает анимацию: название показывается и гаснет */}
+            <div key={`${selected}${name}`} className="item-name">
+                {name}
+            </div>
+            <div style={{ display: 'flex', gap: 2, padding: 3, background: 'rgba(0,0,0,0.45)' }}>
+                {slots.map((item, i) => (
+                    <div
+                        key={i}
+                        data-testid={`slot-${i}`}
+                        onPointerDown={() => selectSlot(i)}
+                        style={{
+                            ...slot,
+                            borderColor: i === selected ? 'white' : 'rgba(0,0,0,0.35)',
+                        }}
+                    >
+                        <ItemIcon item={item} />
+                        {!isTouch && (
+                            <span style={{ position: 'absolute', top: 0, left: 2 }}>{i + 1}</span>
+                        )}
+                    </div>
+                ))}
+                {isTouch && (
+                    <button
+                        aria-label="Inventory"
+                        onClick={openInventory}
+                        style={{ ...slot, color: 'white', font: 'bold 16px monospace', padding: 0 }}
+                    >
+                        …
+                    </button>
+                )}
+            </div>
         </div>
     );
 }

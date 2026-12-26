@@ -1,8 +1,13 @@
 // правила, общие для сервера и клиента
 
-// запас действий: каждый блок тратит 1, запас сам восстанавливается
-export const ENERGY_MAX = 20;
-export const ENERGY_PER_SEC = 2;
+// ставить можно не чаще двух блоков в секунду
+export const PLACE_EVERY = 500; // мс
 
-export const refill = (value: number, seconds: number) =>
-    Math.min(ENERGY_MAX, value + Math.max(0, seconds) * ENERGY_PER_SEC);
+// что в руке: номер блока из BLOCK_TYPES или одно из этих значений
+export const EMPTY = -1;
+export const STICK = -2;
+
+// толчок: как сильно и как часто, мс
+export const HAND_PUSH = { power: 1, every: 400 };
+export const STICK_PUSH = { power: 2, every: 700 };
+export const pushOf = (item: number) => (item === STICK ? STICK_PUSH : HAND_PUSH);

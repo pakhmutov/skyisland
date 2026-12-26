@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 // тот же генератор острова, что и у клиента
 import { BLOCK_TYPES, POSES, W, key, resetWorld, setBlock, solid } from '../src/world';
-import { ENERGY_MAX, refill } from '../src/rules';
+import { EMPTY, PLACE_EVERY, STICK, pushOf } from '../src/rules';
 
 const PORT = Number(process.env.PORT ?? 3001);
 const TICK = 50; // рассылаем позиции 20 раз в секунду
@@ -15,8 +15,8 @@ const MAX_SOCKETS = 200,
 const MAX_MESSAGES = 120; // сообщений в секунду, обычный клиент шлёт около 20
 const REACH = 8; // у клиента 6, тут с запасом на задержку сети
 const PUSH_REACH = 4.5;
-const PUSH_COOLDOWN = 400,
-    SWING_COOLDOWN = 150; // мс
+const SWING_COOLDOWN = 150; // мс
+const LAG = 150; // мс: на столько клиент может поспешить из-за скачков сети
 const RESET_EVERY = Number(process.env.RESET_MS ?? 60 * 60 * 1000); // откат мира раз в час
 const LIMIT = 64; // дальше от центра строить нельзя
 
@@ -44,8 +44,8 @@ const edits = new Map<string, Edit>();
 const nextReset = () => (Math.floor(Date.now() / RESET_EVERY) + 1) * RESET_EVERY;
 let resetAt = nextReset();
 
-// запас блоков привязан к IP, поэтому перезагрузка страницы его не восстанавливает
-type Guest = { value: number; at: number; online: number; playing: number };
+// сколько подключений и персонажей с одного IP
+type Guest = { online: number; playing: number };
 const guests = new Map<string, Guest>();
 
 // в проде этот же процесс отдаёт собранную игру из dist
@@ -80,7 +80,7 @@ wss.on('connection', (ws, req) => {
     ws.on('error', () => ws.terminate());
 
     const ip = getIp(req);
-    const guest = guests.get(ip) ?? { value: ENERGY_MAX, at: Date.now(), online: 0, playing: 0 };
+    const guest = guests.get(ip) ?? { online: 0, playing: 0 };
     if (wss.clients.size > MAX_SOCKETS || guest.online >= MAX_SOCKETS_PER_IP)
         return ws.close(1013, 'server is full');
     guests.set(ip, guest);
@@ -88,16 +88,16 @@ wss.on('connection', (ws, req) => {
 
     // id выдаёт сервер, чтобы никто не мог притвориться другим
     const id = randomUUID();
-    const pushReady = cooldown(PUSH_COOLDOWN);
-    const energyNow = () => refill(guest.value, (Date.now() - guest.at) / 1000);
     const swingReady = cooldown(SWING_COOLDOWN);
+    let lastPush = 0,
+        lastPlace = 0;
+    let dig = { key: '', at: 0 }; // какой блок ломает и с какого момента
     ws.send(
         JSON.stringify({
             t: 'hello',
             id,
             now: Date.now(),
             resetAt,
-            energy: energyNow(),
             names: Object.fromEntries(names),
             edits: [...edits.values()],
         }),
@@ -161,15 +161,25 @@ wss.on('connection', (ws, req) => {
         if (sessionKey === null) return;
         if (m?.t === 'move') onMove(id, m);
         if (m?.t === 'edit') {
-            const left = energyNow();
-            if (left >= 1 && onEdit(id, m)) {
-                guest.value = left - 1;
-                guest.at = Date.now();
-                ws.send(JSON.stringify({ t: 'energy', value: guest.value }));
+            const now = Date.now();
+            if (m.type === null) {
+                // ломать надо честно: столько секунд, сколько положено этому блоку
+                const k = key(m.x, m.y, m.z);
+                const type = solid.get(k);
+                if (type === undefined || dig.key !== k) return;
+                if (now - dig.at < BLOCK_TYPES[type].dig * 1000 - LAG) return;
+                if (onEdit(id, m)) dig = { key: '', at: 0 };
+            } else if (now - lastPlace >= PLACE_EVERY - LAG && onEdit(id, m)) {
+                // следующий срок считаем от положенного времени, чтобы запас LAG нельзя было копить
+                lastPlace = Math.max(now, lastPlace + PLACE_EVERY);
             }
         }
         if (m?.t === 'swing' && swingReady()) broadcast({ t: 'swing', id });
-        if (m?.t === 'push' && pushReady()) onPush(id, m.id);
+        if (m?.t === 'dig') dig = { key: key(m.x, m.y, m.z), at: Date.now() };
+        if (m?.t === 'push') {
+            const { power, every } = pushOf(players.get(id)?.item ?? EMPTY);
+            if (Date.now() - lastPush >= every && onPush(id, m.id, power)) lastPush = Date.now();
+        }
         if (m?.t === 'name') onName(id, m.name);
     });
     ws.on('close', () => {
@@ -201,15 +211,18 @@ function parse(raw: string) {
 
 function onMove(id: string, { x, y, z, ry, rx, pose, item }: Player) {
     if ([x, y, z, ry, rx].every(Number.isFinite) && Number.isInteger(pose) && POSES[pose]) {
-        players.set(id, { x, y, z, ry, rx, pose, item: BLOCK_TYPES[item] ? item : 0 });
+        players.set(id, { x, y, z, ry, rx, pose, item: isItem(item) ? item : EMPTY });
     }
 }
 
+const isItem = (item: unknown) =>
+    item === EMPTY || item === STICK || (Number.isInteger(item) && !!BLOCK_TYPES[item as number]);
+
 // направление считает сервер, толкнуть можно только того, кто рядом
-function onPush(from: string, to: unknown) {
+function onPush(from: string, to: unknown, power: number) {
     const a = players.get(from);
     const b = typeof to === 'string' && to !== from ? players.get(to) : undefined;
-    if (!a || !b || Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) > PUSH_REACH) return;
+    if (!a || !b || Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) > PUSH_REACH) return false;
 
     let x = b.x - a.x,
         z = b.z - a.z;
@@ -221,7 +234,8 @@ function onPush(from: string, to: unknown) {
         x /= length;
         z /= length;
     }
-    sockets.get(to as string)?.send(JSON.stringify({ t: 'push', x, z }));
+    sockets.get(to as string)?.send(JSON.stringify({ t: 'push', x, z, power }));
+    return true;
 }
 
 function onName(id: string, name: unknown) {

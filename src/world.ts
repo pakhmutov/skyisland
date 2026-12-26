@@ -1,12 +1,25 @@
 import { Vector3 } from 'three';
 
+// dig: сколько секунд ломать. color: цвет крошек
 export const BLOCK_TYPES = [
-    { name: 'grass', color: '#4caf50' },
-    { name: 'dirt', color: '#8d6e63' },
-    { name: 'stone', color: '#9e9e9e' },
-    { name: 'wood', color: '#a1887f' },
-    { name: 'sand', color: '#e6d690' },
-    { name: 'leaves', color: '#2e7d32' },
+    { name: 'Grass', color: '#7a6a42', dig: 0.8 },
+    { name: 'Dirt', color: '#8d6e63', dig: 0.7 },
+    { name: 'Stone', color: '#9e9e9e', dig: 2.5 },
+    { name: 'Wood', color: '#6a5135', dig: 1.6 },
+    { name: 'Sand', color: '#e6d690', dig: 0.7 },
+    { name: 'Leaves', color: '#46702f', dig: 0.4 },
+    { name: 'Planks', color: '#b88f58', dig: 1.4 },
+    { name: 'Cobblestone', color: '#8a8a8a', dig: 2.5 },
+    { name: 'Bricks', color: '#a4523f', dig: 3 },
+    { name: 'Stone bricks', color: '#7d7f84', dig: 3 },
+    { name: 'Snow', color: '#eef4fa', dig: 0.6 },
+    { name: 'White cloth', color: '#e4e4e0', dig: 0.8 },
+    { name: 'Red cloth', color: '#b5332e', dig: 0.8 },
+    { name: 'Orange cloth', color: '#e07b28', dig: 0.8 },
+    { name: 'Yellow cloth', color: '#edc53a', dig: 0.8 },
+    { name: 'Blue cloth', color: '#3a62b8', dig: 0.8 },
+    { name: 'Purple cloth', color: '#7d3fa8', dig: 0.8 },
+    { name: 'Black cloth', color: '#26262b', dig: 0.8 },
 ];
 const GRASS = 0,
     DIRT = 1,
@@ -37,7 +50,11 @@ const SIDES = [
 function refresh(x: number, y: number, z: number) {
     const k = key(x, y, z);
     const type = solid.get(k);
-    const open = SIDES.some(([a, b, c]) => !solid.has(key(x + a, y + b, z + c)));
+    // сквозь листву видно, поэтому блок за ней тоже рисуем
+    const open = SIDES.some(([a, b, c]) => {
+        const side = solid.get(key(x + a, y + b, z + c));
+        return side === undefined || side === LEAVES;
+    });
     if (type !== undefined && open) visible.set(k, { x, y, z, type, near: getNear(x, y, z) });
     else visible.delete(k);
 }
@@ -102,10 +119,15 @@ function generate() {
     for (const [x, z] of TREES) {
         const c = column(x, z);
         if (!c) continue;
-        for (let dy = 3; dy <= 5; dy++) {
-            const r = dy === 5 ? 1 : 2;
+        for (let dy = 3; dy <= 6; dy++) {
+            const r = dy <= 4 ? 2 : 1;
             for (let dx = -r; dx <= r; dx++)
-                for (let dz = -r; dz <= r; dz++) solid.set(key(x + dx, c.top + dy, z + dz), LEAVES);
+                for (let dz = -r; dz <= r; dz++) {
+                    // без углов крона круглее, а сверху остаётся крестик
+                    const corner = Math.abs(dx) === r && Math.abs(dz) === r;
+                    if (corner && dy !== 5) continue;
+                    solid.set(key(x + dx, c.top + dy, z + dz), LEAVES);
+                }
         }
         for (let dy = 1; dy <= 4; dy++) solid.set(key(x, c.top + dy, z), WOOD);
     }
@@ -155,7 +177,7 @@ export const POSES = [
     { h: 0.8, eye: 0.6, speed: 1.6 },
 ];
 export const playerPos = new Vector3();
-export const playerBody = { pose: STAND, item: 0 }; // item: какой блок в руке
+export const playerBody = { pose: STAND, item: 0 }; // item: что в руке, см. rules.ts
 
 export function overlapsPlayer(x: number, y: number, z: number) {
     const p = playerPos;

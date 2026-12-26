@@ -124,7 +124,11 @@ export function Player() {
 
         // нас толкнули
         const push = takePush();
-        if (push) v.set(push.x * PUSH_SPEED, PUSH_UP, push.z * PUSH_SPEED);
+        if (push) {
+            // от палки летим вдвое быстрее и повыше
+            const speed = PUSH_SPEED * push.power;
+            v.set(push.x * speed, PUSH_UP * (0.7 + push.power * 0.3), push.z * speed);
+        }
 
         if ((k.Space || touch.jump) && onGround.current && pose !== CRAWL) v.y = JUMP;
         v.y -= GRAVITY * dt;

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { Stats } from '@react-three/drei';
 import { Builder } from './Builder';
@@ -6,6 +6,7 @@ import { Chunk } from './Chunk';
 import { Hand } from './Hand';
 import { Hotbar } from './Hotbar';
 import { Hud } from './Hud';
+import { InventoryPanel } from './InventoryPanel';
 import { Menu } from './Menu';
 import { Particles } from './Particles';
 import { Player } from './Player';
@@ -13,21 +14,22 @@ import { Players } from './Players';
 import { Sky } from './Sky';
 import { TouchControls } from './TouchControls';
 import { isPlaying, isTouch, subscribePlaying } from './input';
-import { BLOCK_TYPES } from './world';
+import { SLOTS, getInventory, selectSlot, subscribeInventory } from './inventory';
 
 export default function App() {
-    const [selected, setSelected] = useState(0);
+    const { slots, selected } = useSyncExternalStore(subscribeInventory, getInventory);
+    const item = slots[selected];
     const playing = useSyncExternalStore(subscribePlaying, isPlaying);
 
     useEffect(() => {
-        const count = BLOCK_TYPES.length;
         const onKey = (e: KeyboardEvent) => {
             const n = Number(e.code.replace('Digit', '')) - 1; // code, а не key: с Shift цифры превращаются в знаки
-            if (isPlaying() && n >= 0 && n < count) setSelected(n);
+            if (isPlaying() && n >= 0 && n < SLOTS) selectSlot(n);
         };
         const onWheel = (e: WheelEvent) => {
-            if (isPlaying())
-                setSelected((s) => (s + Math.sign(e.deltaY || e.deltaX) + count) % count);
+            if (!isPlaying()) return;
+            const step = Math.sign(e.deltaY || e.deltaX);
+            selectSlot((getInventory().selected + step + SLOTS) % SLOTS);
         };
         window.addEventListener('keydown', onKey);
         window.addEventListener('wheel', onWheel);
@@ -48,8 +50,8 @@ export default function App() {
             >
                 <Chunk />
                 <Player />
-                <Builder selected={selected} />
-                <Hand selected={selected} />
+                <Builder item={item} />
+                <Hand item={item} />
                 <Particles />
                 <Players />
                 <Sky />
@@ -74,7 +76,8 @@ export default function App() {
 
             <Hud />
             {isTouch && <TouchControls />}
-            {playing && <Hotbar selected={selected} onSelect={setSelected} />}
+            {playing && <Hotbar />}
+            <InventoryPanel />
             <Menu />
         </div>
     );

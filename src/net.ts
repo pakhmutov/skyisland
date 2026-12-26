@@ -1,5 +1,4 @@
 import { stopPlaying } from './input';
-import { ENERGY_MAX, refill } from './rules';
 import { commitWorld, key, resetWorld, setBlock, solid } from './world';
 
 export type Remote = {
@@ -24,21 +23,12 @@ export const remotes = new Map<string, Remote>();
 // когда кто последний раз махнул рукой, для анимации
 export const swings = new Map<string, number>();
 // толчок, который прилетел нам, его заберёт Player
-let push: { x: number; z: number } | null = null;
+let push: { x: number; z: number; power: number } | null = null;
 export function takePush() {
     const p = push;
     push = null;
     return p;
 }
-
-// запас блоков: сервер присылает число, а между сообщениями досчитываем сами
-let energy = { value: ENERGY_MAX, at: 0 };
-let tiredAt = -Infinity;
-export const getEnergy = () => refill(energy.value, (performance.now() - energy.at) / 1000);
-export const lastTired = () => tiredAt;
-export const showTired = () => {
-    tiredAt = performance.now();
-};
 
 // когда остров откатится, в миллисекундах по часам сервера
 let resetAt = 0;
@@ -172,7 +162,6 @@ export function connect() {
                 myId = m.id;
                 clockShift = m.now - Date.now();
                 resetAt = m.resetAt;
-                energy = { value: m.energy, at: performance.now() };
                 names = m.names;
                 // сервер перезапустился, пока мы играли: заходим обратно
                 if (session === 'playing') sendJoin();
@@ -194,9 +183,8 @@ export function connect() {
                 resetWorld();
                 commitWorld();
             }
-            if (m.t === 'energy') energy = { value: m.value, at: performance.now() };
             if (m.t === 'swing') swings.set(m.id, performance.now());
-            if (m.t === 'push') push = { x: m.x, z: m.z };
+            if (m.t === 'push') push = { x: m.x, z: m.z, power: m.power };
             if (m.t === 'joined') spawn = m.at;
             if (m.t === 'elsewhere' || m.t === 'full') {
                 setSession(m.t);
@@ -248,6 +236,8 @@ export const sendEdit = (x: number, y: number, z: number, type: number | null) =
     send({ t: 'edit', x, y, z, type });
 
 export const sendSwing = () => send({ t: 'swing' });
+// начали ломать блок: сервер засекает время
+export const sendDig = (x: number, y: number, z: number) => send({ t: 'dig', x, y, z });
 export const sendPush = (id: string) => send({ t: 'push', id });
 
 // ник помним в браузере, чтобы не вводить каждый раз

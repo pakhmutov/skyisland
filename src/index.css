@@ -27,3 +27,20 @@ input {
     height: 100vh;
     height: 100dvh;
 }
+
+/* название предмета над хотбаром: появляется и гаснет */
+.item-name {
+    margin-bottom: 6px;
+    text-align: center;
+    font-size: 14px;
+    animation: item-name 2s forwards;
+}
+
+@keyframes item-name {
+    70% {
+        opacity: 1;
+    }
+    100% {
+        opacity: 0;
+    }
+}

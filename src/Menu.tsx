@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { getSession, isPlayingInOtherTab, join, loadName, setName, subscribe } from './net';
 import { isPlaying, isTouch, needsHomeScreen, startPlaying, subscribePlaying } from './input';
+import { getInventory, subscribeInventory } from './inventory';
 import { changeSettings, getSettings, subscribeSettings } from './settings';
 
 const button: CSSProperties = {
@@ -124,9 +125,11 @@ const Help = () => (
                 <br />
                 Shift crouch · C crawl
                 <br />
-                1–6 or wheel pick a block
+                1–9 or wheel pick an item · E inventory
                 <br />
-                Left click break or push · Right click place
+                Hold left click: break · Left click: push
+                <br />
+                Right click: place
             </>
         )}
     </p>
@@ -169,7 +172,9 @@ export function Menu() {
         join();
         startPlaying();
     };
-    const paused = joined && !playing;
+    const { open: inventoryOpen } = useSyncExternalStore(subscribeInventory, getInventory);
+    // окно инвентаря тоже отпускает мышку, но это не пауза
+    const paused = joined && !playing && !(inventoryOpen && session === 'playing');
     const title =
         session === 'elsewhere'
             ? 'The game is now open in another tab. Your character moved there.'
@@ -179,6 +184,8 @@ export function Menu() {
 
     return (
         <>
+            {/* её нажимает инвентарь, когда закрывается */}
+            <button id="relock" className="lock" hidden />
             <Overlay show={!joined}>
                 <div style={panel}>
                     <h1

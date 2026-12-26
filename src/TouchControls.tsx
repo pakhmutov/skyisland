@@ -10,6 +10,7 @@ import {
     isPlaying,
     releaseTouch,
     setAim,
+    setDigging,
     stopPlaying,
     subscribePlaying,
     touch,
@@ -21,7 +22,6 @@ const DEAD = 0.15; // мелкое дрожание пальца не счита
 const SPRINT_AT = 1.5; // палец ушёл за край круга: бежим
 const TAP_MOVE = 10; // сдвинулся меньше, чем на столько пикселей: это тап, а не поворот
 const HOLD = 350; // держим столько мс: начинаем ломать
-const BREAK_EVERY = 300;
 
 const ICONS = ['🧍', '🧎', '🐛'];
 const LABELS = ['Standing', 'Crouching', 'Crawling'];
@@ -205,6 +205,7 @@ function LookArea() {
     const stop = () => {
         clearTimeout(timer.current);
         setAim(null);
+        setDigging(false);
         finger.current.id = -1;
     };
     useEffect(() => () => clearTimeout(timer.current), []);
@@ -213,8 +214,7 @@ function LookArea() {
         const f = finger.current;
         f.breaking = true;
         setAim({ x: f.x, y: f.y });
-        touchActions.push({ kind: 'break', x: f.x, y: f.y });
-        timer.current = window.setTimeout(breakBlock, BREAK_EVERY);
+        setDigging(true);
     };
 
     return (
@@ -254,8 +254,7 @@ function LookArea() {
             onPointerUp={(e) => {
                 const f = finger.current;
                 if (e.pointerId !== f.id) return;
-                if (!f.breaking && f.moved <= TAP_MOVE)
-                    touchActions.push({ kind: 'use', x: f.x, y: f.y });
+                if (!f.breaking && f.moved <= TAP_MOVE) touchActions.push({ x: f.x, y: f.y });
                 stop();
             }}
             onPointerCancel={(e) => {

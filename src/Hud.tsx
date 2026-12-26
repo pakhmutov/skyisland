@@ -1,22 +1,17 @@
 import { useEffect, useState } from 'react';
-import { getEnergy, getResetAt, lastTired, serverNow } from './net';
-import { ENERGY_MAX } from './rules';
+import { getResetAt, serverNow } from './net';
 
-const read = () => ({
-    left: getResetAt() ? Math.max(0, Math.ceil(getResetAt() / 1000 - serverNow())) : null,
-    energy: getEnergy(),
-    tired: performance.now() - lastTired() < 400,
-});
+const read = () =>
+    getResetAt() ? Math.max(0, Math.ceil(getResetAt() / 1000 - serverNow())) : null;
 
-// таймер до отката мира и запас блоков
+// таймер до отката мира
 export function Hud() {
-    const [hud, setHud] = useState(read);
+    const [left, setLeft] = useState(read);
     useEffect(() => {
-        const timer = setInterval(() => setHud(read()), 100);
+        const timer = setInterval(() => setLeft(read()), 200);
         return () => clearInterval(timer);
     }, []);
 
-    const { left, energy, tired } = hud;
     const soon = left !== null && left <= 10;
 
     return (
@@ -43,28 +38,6 @@ export function Hud() {
                     }}
                 >
                     Island resets in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}
-                </div>
-            )}
-            {energy < ENERGY_MAX && (
-                <div
-                    style={{
-                        position: 'absolute',
-                        bottom: 88,
-                        left: '50%',
-                        transform: 'translateX(-50%)',
-                        width: 330,
-                        height: 8,
-                        background: 'rgba(0,0,0,0.45)',
-                        outline: tired ? '2px solid #ff5252' : 'none',
-                    }}
-                >
-                    <div
-                        style={{
-                            width: `${(energy / ENERGY_MAX) * 100}%`,
-                            height: '100%',
-                            background: energy < 4 ? '#ff7043' : '#8bd450',
-                        }}
-                    />
                 </div>
             )}
         </div>

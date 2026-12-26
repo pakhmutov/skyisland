@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { CanvasTexture, Group, MathUtils, Mesh, SRGBColorSpace, Vector3 } from 'three';
+import { CanvasTexture, Group, MathUtils, SRGBColorSpace, Vector3 } from 'three';
 import { connect, getRoster, onTick, remotes, sendMove, subscribe, swings } from './net';
 import { swingAngle } from './swing';
-import { blockGeometry, createBlockMaterial } from './textures';
+import { HeldItem } from './HeldItem';
+import { EMPTY, STICK } from './rules';
 import { CRAWL, CROUCH, POSES, playerBody, playerPos } from './world';
 
 const SEND_EVERY = 0.05; // шлём свою позицию 20 раз в секунду
@@ -11,8 +12,6 @@ const SHIRTS = ['#e53935', '#1e88e5', '#fdd835', '#8e24aa', '#fb8c00', '#00acc1'
 const SKIN = '#e0a878',
     PANTS = '#3b4a8c',
     HAIR = '#4a2f1b';
-
-const heldMaterial = createBlockMaterial();
 
 type Vec3 = [number, number, number];
 
@@ -62,7 +61,7 @@ function Avatar({ id, name }: { id: string; name: string }) {
     const armR = useRef<Group>(null);
     const legL = useRef<Group>(null);
     const legR = useRef<Group>(null);
-    const held = useRef<Mesh>(null);
+    const [item, setItem] = useState(EMPTY); // что держит
     const walk = useRef({ ready: false, phase: 0, swing: 0, crouch: 0, crawl: 0 });
     const shirt = SHIRTS[parseInt(id.slice(0, 4), 16) % SHIRTS.length];
 
@@ -110,10 +109,11 @@ function Avatar({ id, name }: { id: string; name: string }) {
         const reach = w.crawl * -2.7; // ползком руки вытянуты вперёд
         legL.current!.rotation.x = -angle;
         legR.current!.rotation.x = angle;
-        held.current!.geometry = blockGeometry(target.item);
+        if (target.item !== item) setItem(target.item);
         armL.current!.rotation.x = reach + angle;
-        // правая рука чуть вперёд: в ней блок
-        armR.current!.rotation.x = reach - 0.3 - angle * 0.7 - swingAngle(swings.get(id));
+        // правая рука чуть вперёд, если в ней что-то есть
+        armR.current!.rotation.x =
+            reach - (item === EMPTY ? 0 : 0.3) - angle * 0.7 - swingAngle(swings.get(id));
     });
 
     return (
@@ -138,15 +138,13 @@ function Avatar({ id, name }: { id: string; name: string }) {
                             <Box at={[0, -0.12, 0]} size={[0.2, 0.3, 0.24]} color={shirt} />
                             <Box at={[0, -0.45, 0]} size={[0.19, 0.36, 0.23]} color={SKIN} />
                             {ref === armR && (
-                                <mesh
-                                    ref={held}
-                                    castShadow
-                                    geometry={blockGeometry(0)}
-                                    material={heldMaterial}
-                                    position={[0, -0.68, 0.12]}
-                                    rotation={[0, 0.5, 0]}
-                                    scale={0.26}
-                                />
+                                <group
+                                    position={[0, -0.62, item === STICK ? 0.05 : 0.14]}
+                                    rotation={item === STICK ? [1.2, 0, 0] : [0, 0.5, 0]}
+                                    scale={item === STICK ? 1 : 0.26}
+                                >
+                                    <HeldItem item={item} />
+                                </group>
                             )}
                         </group>
                     ))}

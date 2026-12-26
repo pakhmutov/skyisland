@@ -69,6 +69,7 @@ export const touch = {
     lookX: 0,
     lookY: 0,
     // куда сейчас нажат палец, для рамки на блоке
+    digging: false, // держим палец: ломаем блок под ним
     aim: null as { x: number; y: number } | null,
 };
 
@@ -77,9 +78,22 @@ export const setAim = (aim: typeof touch.aim) => {
 };
 
 export function releaseTouch() {
-    Object.assign(touch, { x: 0, y: 0, sprint: false, jump: false, lookX: 0, lookY: 0, aim: null });
+    Object.assign(touch, {
+        x: 0,
+        y: 0,
+        sprint: false,
+        jump: false,
+        lookX: 0,
+        lookY: 0,
+        digging: false,
+        aim: null,
+    });
 }
 
-// use: толкнуть игрока или поставить блок, break: сломать. Координаты на экране
-export type TouchAction = { kind: 'use' | 'break'; x: number; y: number };
+export const setDigging = (digging: boolean) => {
+    touch.digging = digging;
+};
+
+// короткий тап: толкнуть игрока или поставить блок. Координаты на экране
+export type TouchAction = { x: number; y: number };
 export const touchActions: TouchAction[] = [];

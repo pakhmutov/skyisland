@@ -3,19 +3,15 @@ import { useFrame } from '@react-three/fiber';
 import { Group, MathUtils, Quaternion } from 'three';
 import { getSettings } from './settings';
 import { motion, myHandSwing } from './swing';
-import { blockGeometry, createBlockMaterial } from './textures';
+import { HeldItem } from './HeldItem';
+import { STICK } from './rules';
 
-// depthTest выключен, чтобы рука с блоком не протыкали стены
-const blockMaterial = createBlockMaterial();
-blockMaterial.depthTest = false;
-blockMaterial.transparent = true;
-
-// своя рука с выбранным блоком в углу экрана
-export function Hand({ selected }: { selected: number }) {
+// своя рука с выбранным предметом в углу экрана
+export function Hand({ item }: { item: number }) {
     const root = useRef<Group>(null);
     const arm = useRef<Group>(null);
     const lag = useRef(new Quaternion());
-    const equip = useRef({ block: selected, down: 0 });
+    const equip = useRef({ block: item, down: 0 });
 
     useFrame(({ camera }, delta) => {
         // рука чуть отстаёт от взгляда, поэтому чувствуется её вес
@@ -25,8 +21,8 @@ export function Hand({ selected }: { selected: number }) {
 
         // сменили блок: рука ныряет вниз и возвращается с новым
         const e = equip.current;
-        if (e.block !== selected) {
-            e.block = selected;
+        if (e.block !== item) {
+            e.block = item;
             e.down = 1;
         }
         e.down = MathUtils.damp(e.down, 0, 12, delta);
@@ -51,15 +47,13 @@ export function Hand({ selected }: { selected: number }) {
                     <boxGeometry args={[0.18, 0.75, 0.18]} />
                     <meshLambertMaterial color="#e0a878" depthTest={false} transparent />
                 </mesh>
-                <mesh
-                    renderOrder={11}
-                    frustumCulled={false}
-                    geometry={blockGeometry(selected)}
-                    material={blockMaterial}
-                    position={[-0.02, 0.42, 0.06]}
-                    rotation={[1.1, 0.5, 0]}
-                    scale={0.3}
-                />
+                <group
+                    position={item === STICK ? [0, 0.34, 0.02] : [-0.02, 0.42, 0.06]}
+                    rotation={item === STICK ? [0.75, 0, 0.25] : [1.1, 0.5, 0]}
+                    scale={item === STICK ? 0.75 : 0.3}
+                >
+                    <HeldItem item={item} overlay />
+                </group>
             </group>
         </group>
     );
