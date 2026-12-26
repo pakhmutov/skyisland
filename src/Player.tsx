@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { PointerLockControls } from '@react-three/drei';
-import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
+import { Camera, MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import { CRAWL, CROUCH, POSES, STAND, collides, playerBody, playerPos } from './world';
 import { onTick, takePush } from './net';
 import { getSettings, subscribeSettings } from './settings';
@@ -58,9 +58,9 @@ export function Player() {
         };
     }, []);
 
-    const camera = useThree((s) => s.camera);
+    const get = useThree((s) => s.get);
 
-    const step = (delta: number) => {
+    const step = (camera: Camera, delta: number) => {
         const dt = Math.min(delta, 0.05);
         const k = keys.current;
         const p = pos.current;
@@ -142,12 +142,12 @@ export function Player() {
         }
     };
 
-    useFrame((_, delta) => step(delta));
+    useFrame(({ camera }, delta) => step(camera, delta));
 
     // окно свёрнуто или перекрыто: кадров нет, но падать и отлетать от толчков всё равно надо
     useEffect(() =>
         onTick(() => {
-            if (document.hidden) step(0.05);
+            if (document.hidden) step(get().camera, 0.05);
         }),
     );
 

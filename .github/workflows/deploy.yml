@@ -1,0 +1,46 @@
+name: Check and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build # заодно проверяет типы клиента и сервера
+      - run: npm run build:server
+
+  deploy:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    # два деплоя одновременно не идут
+    concurrency: production
+    steps:
+      - name: Deploy to VPS
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # сервер по этому ключу умеет только одно: выкатить указанный коммит
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o ServerAliveInterval=15 "root@$SSH_HOST" "$GITHUB_SHA"
+
+      - name: Check the site
+        run: curl -fsS --retry 10 --retry-delay 3 --retry-all-errors -o /dev/null https://island.pakhmutov.dev
