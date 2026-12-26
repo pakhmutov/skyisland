@@ -6,7 +6,8 @@ import {
     type CSSProperties,
     type ReactNode,
 } from 'react';
-import { loadName, setName } from './net';
+import { getSession, join, loadName, setName, subscribe } from './net';
+import { isPlaying, isTouch, startPlaying, subscribePlaying } from './input';
 import { changeSettings, getSettings, subscribeSettings } from './settings';
 
 const button: CSSProperties = {
@@ -21,9 +22,12 @@ const greyButton: CSSProperties = { ...button, background: '#555', borderColor: 
 const panel: CSSProperties = {
     position: 'relative',
     display: 'grid',
-    gap: 14,
+    gap: 12,
     width: 'min(420px, 90vw)',
+    margin: 'auto',
+    padding: '12px 0',
 };
+const small: CSSProperties = { ...panel, width: 'min(300px, 90vw)' };
 
 function Overlay({ show, children }: { show: boolean; children: ReactNode }) {
     return (
@@ -31,8 +35,8 @@ function Overlay({ show, children }: { show: boolean; children: ReactNode }) {
             style={{
                 position: 'absolute',
                 inset: 0,
-                display: show ? 'grid' : 'none',
-                placeItems: 'center',
+                display: show ? 'flex' : 'none',
+                overflowY: 'auto', // на телефоне меню может не влезть по высоте
                 background: 'rgba(0,0,0,0.45)',
                 color: 'white',
                 font: '16px monospace',
@@ -91,20 +95,33 @@ function Slider(props: {
 
 const Help = () => (
     <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6 }}>
-        WASD move · Space jump · double W sprint
-        <br />
-        Shift crouch · C crawl
-        <br />
-        1–6 or wheel pick a block
-        <br />
-        Left click break or push · Right click place
+        {isTouch ? (
+            <>
+                Left thumb: move, pull further to sprint
+                <br />
+                Swipe: look around · Tap: place or push
+                <br />
+                Hold: break blocks
+            </>
+        ) : (
+            <>
+                WASD move · Space jump · double W sprint
+                <br />
+                Shift crouch · C crawl
+                <br />
+                1–6 or wheel pick a block
+                <br />
+                Left click break or push · Right click place
+            </>
+        )}
     </p>
 );
 
 // Кнопки с классом lock захватывают мышку, их слушает PointerLockControls.
 // Он ищет их один раз при старте, поэтому меню прячем через display, а не убираем из дерева.
 export function Menu() {
-    const [locked, setLocked] = useState(false);
+    const playing = useSyncExternalStore(subscribePlaying, isPlaying);
+    const session = useSyncExternalStore(subscribe, getSession);
     const [joined, setJoined] = useState(false); // уже заходил в игру, дальше показываем только паузу
     const [page, setPage] = useState<'pause' | 'settings'>('pause');
     const [name, changeName] = useState(loadName);
@@ -114,27 +131,35 @@ export function Menu() {
     useEffect(() => {
         let tries = 0;
         let timer = 0;
-        const onLock = () => {
-            const on = !!document.pointerLockElement;
-            setLocked(on);
-            setPage('pause');
-            if (on) setJoined(true);
+        const onChange = () => {
             tries = 0;
+            setPage('pause');
+            if (isPlaying()) setJoined(true);
         };
         // сразу после Escape Chrome около секунды не отдаёт мышку: пробуем ещё
         const onError = () => {
             if (tries++ < 5) timer = window.setTimeout(() => resume.current?.click(), 300);
         };
-        document.addEventListener('pointerlockchange', onLock);
+        const unsubscribe = subscribePlaying(onChange);
         document.addEventListener('pointerlockerror', onError);
         return () => {
             clearTimeout(timer);
-            document.removeEventListener('pointerlockchange', onLock);
+            unsubscribe();
             document.removeEventListener('pointerlockerror', onError);
         };
     }, []);
 
-    const paused = joined && !locked;
+    const enter = () => {
+        join();
+        startPlaying();
+    };
+    const paused = joined && !playing;
+    const title =
+        session === 'elsewhere'
+            ? 'The game is open in another tab'
+            : session === 'full'
+              ? 'The island is full, try again in a minute'
+              : 'Paused';
 
     return (
         <>
@@ -143,7 +168,7 @@ export function Menu() {
                     <h1
                         style={{
                             margin: 0,
-                            fontSize: 42,
+                            fontSize: 38,
                             color: 'white',
                             textShadow: '3px 3px 0 #1b3a14',
                         }}
@@ -152,7 +177,14 @@ export function Menu() {
                     </h1>
                     <p style={{ margin: 0 }}>Multiplayer voxel sandbox in your browser</p>
                     <NameInput value={name} onChange={changeName} />
-                    <button className="lock" style={button} onClick={() => setName(name)}>
+                    <button
+                        className="lock"
+                        style={button}
+                        onClick={() => {
+                            setName(name);
+                            enter();
+                        }}
+                    >
                         Play
                     </button>
                     <Help />
@@ -166,32 +198,21 @@ export function Menu() {
                     style={{
                         position: 'absolute',
                         inset: 0,
-                        display: page === 'pause' ? 'block' : 'none',
+                        display: page === 'pause' && session === 'playing' ? 'block' : 'none',
                     }}
+                    onClick={enter}
                 />
-                <div
-                    style={{
-                        ...panel,
-                        width: 'min(300px, 90vw)',
-                        display: page === 'pause' ? 'grid' : 'none',
-                    }}
-                >
-                    <h2 style={{ margin: 0, color: 'white' }}>Paused</h2>
-                    <button ref={resume} className="lock" style={button}>
-                        Continue
+                <div style={{ ...small, display: page === 'pause' ? 'grid' : 'none' }}>
+                    <h2 style={{ margin: 0, color: 'white' }}>{title}</h2>
+                    <button ref={resume} className="lock" style={button} onClick={enter}>
+                        {session === 'elsewhere' ? 'Play here' : 'Continue'}
                     </button>
                     <button style={greyButton} onClick={() => setPage('settings')}>
                         Settings
                     </button>
                     <Help />
                 </div>
-                <div
-                    style={{
-                        ...panel,
-                        width: 'min(300px, 90vw)',
-                        display: page === 'settings' ? 'grid' : 'none',
-                    }}
-                >
+                <div style={{ ...small, display: page === 'settings' ? 'grid' : 'none' }}>
                     <h2 style={{ margin: 0, color: 'white' }}>Settings</h2>
                     <NameInput value={name} onChange={changeName} />
                     <Slider
@@ -204,7 +225,7 @@ export function Menu() {
                         onChange={(fov) => changeSettings({ fov })}
                     />
                     <Slider
-                        label="Mouse speed"
+                        label={isTouch ? 'Look speed' : 'Mouse speed'}
                         text={`${Math.round(settings.mouse * 100)}%`}
                         min={0.2}
                         max={3}

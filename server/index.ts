@@ -9,7 +9,9 @@ import { ENERGY_MAX, refill } from '../src/rules';
 const PORT = Number(process.env.PORT ?? 3001);
 const TICK = 50; // рассылаем позиции 20 раз в секунду
 const MAX_PLAYERS = 30;
-const MAX_PER_IP = 5;
+const MAX_PER_IP = 5; // персонажей. Один на человека мало: под одним адресом может сидеть целый офис
+const MAX_SOCKETS = 200,
+    MAX_SOCKETS_PER_IP = 15; // вместе с теми, кто просто открыл меню
 const MAX_MESSAGES = 120; // сообщений в секунду, обычный клиент шлёт около 20
 const REACH = 8; // у клиента 6, тут с запасом на задержку сети
 const PUSH_REACH = 4.5;
@@ -21,7 +23,10 @@ const LIMIT = 64; // дальше от центра строить нельзя
 type Player = { x: number; y: number; z: number; ry: number; rx: number; pose: number };
 type Edit = [x: number, y: number, z: number, type: number | null];
 
-// игрок появляется здесь после первого сообщения о своей позиции
+// ключ браузера -> кто им сейчас играет. Один браузер, один персонаж
+type Session = { id: string; leave: () => void; ws: WebSocket };
+const sessions = new Map<string, Session>();
+// игрок появляется здесь после Play и первого сообщения о своей позиции
 const players = new Map<string, Player>();
 const names = new Map<string, string>();
 const sockets = new Map<string, WebSocket>();
@@ -32,7 +37,7 @@ const nextReset = () => (Math.floor(Date.now() / RESET_EVERY) + 1) * RESET_EVERY
 let resetAt = nextReset();
 
 // запас блоков привязан к IP, поэтому перезагрузка страницы его не восстанавливает
-type Guest = { value: number; at: number; online: number };
+type Guest = { value: number; at: number; online: number; playing: number };
 const guests = new Map<string, Guest>();
 
 // в проде этот же процесс отдаёт собранную игру из dist
@@ -67,15 +72,14 @@ wss.on('connection', (ws, req) => {
     ws.on('error', () => ws.terminate());
 
     const ip = getIp(req);
-    const guest = guests.get(ip) ?? { value: ENERGY_MAX, at: Date.now(), online: 0 };
-    if (wss.clients.size > MAX_PLAYERS || guest.online >= MAX_PER_IP)
+    const guest = guests.get(ip) ?? { value: ENERGY_MAX, at: Date.now(), online: 0, playing: 0 };
+    if (wss.clients.size > MAX_SOCKETS || guest.online >= MAX_SOCKETS_PER_IP)
         return ws.close(1013, 'server is full');
     guests.set(ip, guest);
     guest.online++;
 
     // id выдаёт сервер, чтобы никто не мог притвориться другим
     const id = randomUUID();
-    sockets.set(id, ws);
     const pushReady = cooldown(PUSH_COOLDOWN);
     const energyNow = () => refill(guest.value, (Date.now() - guest.at) / 1000);
     const swingReady = cooldown(SWING_COOLDOWN);
@@ -86,9 +90,45 @@ wss.on('connection', (ws, req) => {
             now: Date.now(),
             resetAt,
             energy: energyNow(),
+            names: Object.fromEntries(names),
             edits: [...edits.values()],
         }),
     );
+
+    // пока null, человек сидит в меню: видит остров, но сделать ничего не может
+    let sessionKey: string | null = null;
+
+    const leave = () => {
+        if (sessionKey === null) return;
+        sessions.delete(sessionKey);
+        sessionKey = null;
+        guest.playing--;
+        players.delete(id);
+        names.delete(id);
+        sockets.delete(id);
+    };
+
+    const join = (browserKey: unknown, name: unknown) => {
+        if (sessionKey !== null) return;
+        if (typeof browserKey !== 'string' || !/^[0-9a-f]{32}$/.test(browserKey)) return;
+
+        // этим браузером уже играют в другой вкладке: забираем персонажа вместе с местом
+        const old = sessions.get(browserKey);
+        const at = (old && players.get(old.id)) ?? null;
+        if (old) {
+            old.leave();
+            old.ws.send(JSON.stringify({ t: 'elsewhere' }));
+        }
+        if (sessions.size >= MAX_PLAYERS || guest.playing >= MAX_PER_IP)
+            return ws.send(JSON.stringify({ t: 'full' }));
+
+        sessionKey = browserKey;
+        guest.playing++;
+        sessions.set(browserKey, { id, leave, ws });
+        sockets.set(id, ws);
+        ws.send(JSON.stringify({ t: 'joined', at }));
+        onName(id, typeof name === 'string' ? name : '');
+    };
 
     // живой ли клиент: раз в 30 секунд ждём ответ на ping
     let alive = true;
@@ -109,6 +149,8 @@ wss.on('connection', (ws, req) => {
     ws.on('message', (raw) => {
         if (++messages > MAX_MESSAGES) return ws.terminate();
         const m = parse(raw.toString());
+        if (m?.t === 'join') join(m.key, m.name);
+        if (sessionKey === null) return;
         if (m?.t === 'move') onMove(id, m);
         if (m?.t === 'edit') {
             const left = energyNow();
@@ -126,9 +168,7 @@ wss.on('connection', (ws, req) => {
         clearInterval(heartbeat);
         clearInterval(counter);
         guest.online--;
-        players.delete(id);
-        names.delete(id);
-        sockets.delete(id);
+        leave();
     });
 });
 

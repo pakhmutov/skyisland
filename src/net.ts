@@ -1,3 +1,4 @@
+import { stopPlaying } from './input';
 import { ENERGY_MAX, refill } from './rules';
 import { commitWorld, resetWorld, setBlock } from './world';
 
@@ -43,6 +44,44 @@ export const onTick = (fn: () => void) => {
         tickListeners.delete(fn);
     };
 };
+
+// в игре ли мы: menu ещё не нажали Play, elsewhere персонажа забрала другая вкладка
+export type Session = 'menu' | 'playing' | 'elsewhere' | 'full';
+let session: Session = 'menu';
+export const getSession = () => session;
+function setSession(value: Session) {
+    session = value;
+    listeners.forEach((fn) => fn());
+}
+
+// где стоял наш персонаж, если забрали его из другой вкладки. Player прочитает один раз
+let spawn: { x: number; y: number; z: number } | null = null;
+export function takeSpawn() {
+    const s = spawn;
+    spawn = null;
+    return s;
+}
+
+// секретный ключ браузера: по нему сервер понимает, что две вкладки это один человек
+let browserKey = '';
+function getKey() {
+    if (browserKey) return browserKey;
+    try {
+        browserKey = localStorage.getItem('key') ?? '';
+    } catch {
+        // приватное окно: ключ проживёт до перезагрузки
+    }
+    if (!browserKey) {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        browserKey = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+        try {
+            localStorage.setItem('key', browserKey);
+        } catch {
+            // то же самое
+        }
+    }
+    return browserKey;
+}
 
 let socket: WebSocket | null = null;
 let myId = '';
@@ -94,7 +133,9 @@ export function connect() {
                 clockShift = m.now - Date.now();
                 resetAt = m.resetAt;
                 energy = { value: m.energy, at: performance.now() };
-                send({ t: 'name', name: loadName() });
+                names = m.names;
+                // сервер перезапустился, пока мы играли: заходим обратно
+                if (session === 'playing') sendJoin();
                 // чистый остров + всё, что на нём уже успели изменить
                 resetWorld();
                 for (const edit of m.edits as Edit[]) setBlock(...edit);
@@ -112,6 +153,11 @@ export function connect() {
             if (m.t === 'energy') energy = { value: m.value, at: performance.now() };
             if (m.t === 'swing') swings.set(m.id, performance.now());
             if (m.t === 'push') push = { x: m.x, z: m.z };
+            if (m.t === 'joined') spawn = m.at;
+            if (m.t === 'elsewhere' || m.t === 'full') {
+                setSession(m.t);
+                stopPlaying();
+            }
             if (m.t === 'names') {
                 names = m.names;
                 updateRoster();
@@ -140,7 +186,18 @@ function send(msg: object) {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
 }
 
-export const sendMove = (p: Remote) => send({ t: 'move', ...p });
+const sendJoin = () => send({ t: 'join', key: getKey(), name: loadName() });
+
+// персонаж появляется на острове только после этого
+export function join() {
+    if (session === 'playing') return;
+    setSession('playing');
+    sendJoin();
+}
+
+export const sendMove = (p: Remote) => {
+    if (session === 'playing') send({ t: 'move', ...p });
+};
 
 // type = null: сломать блок
 export const sendEdit = (x: number, y: number, z: number, type: number | null) =>

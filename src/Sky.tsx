@@ -16,6 +16,7 @@ import {
     Vector3,
 } from 'three';
 import { serverNow } from './net';
+import { isTouch } from './input';
 import { playerPos } from './world';
 
 const CYCLE = 10 * 60; // полные сутки, секунд
@@ -192,7 +193,7 @@ export function Sky() {
             <directionalLight
                 ref={light}
                 castShadow
-                shadow-mapSize={[2048, 2048]}
+                shadow-mapSize={isTouch ? [1024, 1024] : [2048, 2048]}
                 shadow-bias={-0.0005}
                 shadow-normalBias={0.05}
             >
