@@ -48,9 +48,31 @@ export const onTick = (fn: () => void) => {
 // в игре ли мы: menu ещё не нажали Play, elsewhere персонажа забрала другая вкладка
 export type Session = 'menu' | 'playing' | 'elsewhere' | 'full';
 let session: Session = 'menu';
+
+// вкладки одного браузера переговариваются напрямую, чтобы меню сразу сказало, что игра уже открыта
+const tabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('sky-island');
+let playingInOtherTab = false;
+export const isPlayingInOtherTab = () => playingInOtherTab;
+if (tabs) {
+    tabs.onmessage = (e) => {
+        if (e.data === 'who' && session === 'playing') tabs.postMessage('playing');
+        if (e.data === 'playing' || e.data === 'left') {
+            playingInOtherTab = e.data === 'playing';
+            listeners.forEach((fn) => fn());
+        }
+    };
+    tabs.postMessage('who');
+    window.addEventListener('pagehide', () => {
+        if (session === 'playing') tabs.postMessage('left');
+    });
+}
 export const getSession = () => session;
 function setSession(value: Session) {
     session = value;
+    if (value === 'playing') {
+        playingInOtherTab = false;
+        tabs?.postMessage('playing');
+    }
     listeners.forEach((fn) => fn());
 }
 

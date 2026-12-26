@@ -5,6 +5,11 @@ export const isTouch =
     new URLSearchParams(location.search).get('touch') === '1' ||
     matchMedia('(pointer: coarse)').matches;
 
+// iPhone не умеет открывать сайт на весь экран, только с домашнего экрана
+export const needsHomeScreen =
+    /iPhone|iPod/.test(navigator.userAgent) &&
+    !matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+
 // играем или открыто меню. На компе это захват мышки, на телефоне просто флаг
 let playing = false;
 const listeners = new Set<() => void>();

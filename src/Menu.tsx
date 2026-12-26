@@ -6,8 +6,8 @@ import {
     type CSSProperties,
     type ReactNode,
 } from 'react';
-import { getSession, join, loadName, setName, subscribe } from './net';
-import { isPlaying, isTouch, startPlaying, subscribePlaying } from './input';
+import { getSession, isPlayingInOtherTab, join, loadName, setName, subscribe } from './net';
+import { isPlaying, isTouch, needsHomeScreen, startPlaying, subscribePlaying } from './input';
 import { changeSettings, getSettings, subscribeSettings } from './settings';
 
 const button: CSSProperties = {
@@ -28,6 +28,15 @@ const panel: CSSProperties = {
     padding: '12px 0',
 };
 const small: CSSProperties = { ...panel, width: 'min(300px, 90vw)' };
+
+const notice: CSSProperties = {
+    margin: 0,
+    padding: 12,
+    fontWeight: 'bold',
+    lineHeight: 1.4,
+    color: '#2b1d00',
+    background: '#ffc94d',
+};
 
 function Overlay({ show, children }: { show: boolean; children: ReactNode }) {
     return (
@@ -102,6 +111,12 @@ const Help = () => (
                 Swipe: look around · Tap: place or push
                 <br />
                 Hold: break blocks
+                {needsHomeScreen && (
+                    <>
+                        <br />
+                        Full screen: Share → Add to Home Screen
+                    </>
+                )}
             </>
         ) : (
             <>
@@ -122,6 +137,7 @@ const Help = () => (
 export function Menu() {
     const playing = useSyncExternalStore(subscribePlaying, isPlaying);
     const session = useSyncExternalStore(subscribe, getSession);
+    const otherTab = useSyncExternalStore(subscribe, isPlayingInOtherTab);
     const [joined, setJoined] = useState(false); // уже заходил в игру, дальше показываем только паузу
     const [page, setPage] = useState<'pause' | 'settings'>('pause');
     const [name, changeName] = useState(loadName);
@@ -156,10 +172,10 @@ export function Menu() {
     const paused = joined && !playing;
     const title =
         session === 'elsewhere'
-            ? 'The game is open in another tab'
+            ? 'The game is now open in another tab. Your character moved there.'
             : session === 'full'
               ? 'The island is full, try again in a minute'
-              : 'Paused';
+              : '';
 
     return (
         <>
@@ -176,6 +192,13 @@ export function Menu() {
                         Sky Island
                     </h1>
                     <p style={{ margin: 0 }}>Multiplayer voxel sandbox in your browser</p>
+                    {otherTab && (
+                        <p style={notice}>
+                            You are already playing in another tab.
+                            <br />
+                            Play here and your character will move to this one.
+                        </p>
+                    )}
                     <NameInput value={name} onChange={changeName} />
                     <button
                         className="lock"
@@ -185,7 +208,7 @@ export function Menu() {
                             enter();
                         }}
                     >
-                        Play
+                        {otherTab ? 'Play here' : 'Play'}
                     </button>
                     <Help />
                 </div>
@@ -203,14 +226,22 @@ export function Menu() {
                     onClick={enter}
                 />
                 <div style={{ ...small, display: page === 'pause' ? 'grid' : 'none' }}>
-                    <h2 style={{ margin: 0, color: 'white' }}>{title}</h2>
+                    {session === 'playing' ? (
+                        <h2 style={{ margin: 0, color: 'white' }}>Paused</h2>
+                    ) : (
+                        <p style={notice}>{title}</p>
+                    )}
                     <button ref={resume} className="lock" style={button} onClick={enter}>
                         {session === 'elsewhere' ? 'Play here' : 'Continue'}
                     </button>
-                    <button style={greyButton} onClick={() => setPage('settings')}>
-                        Settings
-                    </button>
-                    <Help />
+                    {session === 'playing' && (
+                        <>
+                            <button style={greyButton} onClick={() => setPage('settings')}>
+                                Settings
+                            </button>
+                            <Help />
+                        </>
+                    )}
                 </div>
                 <div style={{ ...small, display: page === 'settings' ? 'grid' : 'none' }}>
                     <h2 style={{ margin: 0, color: 'white' }}>Settings</h2>
