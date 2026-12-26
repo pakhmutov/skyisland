@@ -1,14 +1,19 @@
 import { Vector3 } from 'three';
 import { getSettings, subscribeSettings } from './settings';
+import { SPRITE, type SampleName } from './soundSprite';
 import { key, solid } from './world';
 
-// Все звуки собираются на лету из шума и простых волн, звуковых файлов в игре нет.
+// Шаги, удары и блоки это живые записи Kenney (CC0), они лежат одним файлом sounds.mp3.
+// Каждый раз чуть меняем высоту и громкость, поэтому одна запись не надоедает.
+// Синтезатором сделаны только мелодии и ветер.
 
 const HEAR = 28; // дальше стольких блоков ничего не слышно
 
 let ctx: AudioContext | null = null;
 let master: GainNode;
 let noise: AudioBuffer;
+let samples: AudioBuffer | null = null;
+let shift = 0; // mp3 добавляет в начало немного тишины, у каждого браузера свою
 
 // браузер разрешает звук только после клика, поэтому зовём это из кнопки Play
 export function startAudio() {
@@ -29,6 +34,7 @@ export function startAudio() {
         const data = noise.getChannelData(0);
         for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
         startWind(ctx);
+        void loadSamples(ctx);
 
         // свернули вкладку: тишина
         document.addEventListener('visibilitychange', () => {
@@ -70,35 +76,35 @@ function output(at?: Place): AudioNode | null {
 // ---------- кирпичики ----------
 const vary = (v: number, by = 0.12) => v * (1 + (Math.random() * 2 - 1) * by);
 
-// короткий шум через фильтр: шорохи, шаги, удары
-type Hiss = {
-    type?: BiquadFilterType;
-    from: number; // частота фильтра в начале и в конце
-    to?: number;
-    q?: number;
-    time: number;
-    gain: number;
-    attack?: number;
-    delay?: number;
-};
-function hiss(out: AudioNode, h: Hiss) {
-    const c = ctx!;
-    const t = c.currentTime + (h.delay ?? 0);
-    const source = c.createBufferSource();
-    source.buffer = noise;
-    const filter = c.createBiquadFilter();
-    filter.type = h.type ?? 'bandpass';
-    filter.Q.value = h.q ?? 1;
-    const from = vary(h.from);
-    filter.frequency.setValueAtTime(from, t);
-    filter.frequency.exponentialRampToValueAtTime(((h.to ?? h.from) / h.from) * from, t + h.time);
-    const gain = c.createGain();
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(h.gain, t + (h.attack ?? 0.004));
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + h.time);
-    source.connect(filter).connect(gain).connect(out);
-    source.start(t, Math.random(), h.time + 0.05);
+async function loadSamples(c: AudioContext) {
+    try {
+        const file = await (await fetch('/sounds.mp3')).arrayBuffer();
+        const buffer = await c.decodeAudioData(file);
+        const data = buffer.getChannelData(0);
+        const first = data.findIndex((v) => Math.abs(v) > 0.02);
+        shift = first / buffer.sampleRate - SPRITE.grass[0][0];
+        samples = buffer;
+    } catch {
+        // не загрузилось: играем без этих звуков
+    }
 }
+
+// слой звука: запись, скорость (меньше 1 ниже и дольше) и громкость
+type Layer = [name: SampleName, rate: number, gain: number];
+function sample(out: AudioNode, [name, rate, level]: Layer, power = 1, delay = 0) {
+    if (!samples || !ctx) return;
+    const takes = SPRITE[name];
+    const [start, length] = takes[Math.floor(Math.random() * takes.length)];
+    const source = ctx.createBufferSource();
+    source.buffer = samples;
+    source.playbackRate.value = vary(rate, 0.07);
+    const gain = ctx.createGain();
+    gain.gain.value = vary(level * power, 0.15);
+    source.connect(gain).connect(out);
+    source.start(ctx.currentTime + delay, Math.max(0, start + shift - 0.003), length);
+}
+const play = (out: AudioNode, layers: Layer[], power = 1, delay = 0) =>
+    layers.forEach((l) => sample(out, l, power, delay));
 
 // тон со съезжающей высотой: стук, глухой удар, сигналы
 type Tone = {
@@ -145,119 +151,157 @@ const MATERIALS: Material[] = [
 ];
 const materialOf = (type: number) => MATERIALS[type] ?? 'cloth';
 
-// один «тук» по материалу. power: шаг тихий, ломание громче, сломанный блок громче всего
-function knock(out: AudioNode, material: Material, power: number, long = 1) {
-    const g = power;
-    switch (material) {
-        case 'grass':
-            hiss(out, { from: 1500, to: 700, q: 0.7, time: 0.1 * long, gain: 0.5 * g });
-            return hiss(out, { type: 'lowpass', from: 320, time: 0.07 * long, gain: 0.6 * g });
-        case 'leaves':
-            hiss(out, { from: 3600, to: 2200, q: 0.6, time: 0.12 * long, gain: 0.45 * g });
-            return hiss(out, { from: 2600, q: 0.8, time: 0.08 * long, gain: 0.3 * g, delay: 0.03 });
-        case 'dirt':
-            hiss(out, { from: 700, to: 350, q: 0.8, time: 0.1 * long, gain: 1.3 * g });
-            return hiss(out, { type: 'lowpass', from: 240, time: 0.08 * long, gain: 0.8 * g });
-        case 'sand':
-            return hiss(out, {
-                from: 3000,
-                to: 1800,
-                q: 0.5,
-                time: 0.13 * long,
-                gain: 0.5 * g,
-                attack: 0.015,
-            });
-        case 'snow':
-            hiss(out, {
-                from: 1100,
-                to: 1700,
-                q: 2.5,
-                time: 0.12 * long,
-                gain: 1.4 * g,
-                attack: 0.02,
-            });
-            return hiss(out, { type: 'lowpass', from: 420, time: 0.08 * long, gain: 0.5 * g });
-        case 'stone':
-            hiss(out, { from: 2400, to: 1500, q: 1.4, time: 0.05 * long, gain: 0.7 * g });
-            return tone(out, {
-                type: 'triangle',
-                from: 340,
-                to: 190,
-                time: 0.06 * long,
-                gain: 0.35 * g,
-            });
-        case 'wood':
-            hiss(out, { from: 850, q: 2, time: 0.05 * long, gain: 0.6 * g });
-            return tone(out, {
-                type: 'triangle',
-                from: 230,
-                to: 130,
-                time: 0.09 * long,
-                gain: 0.55 * g,
-            });
-        case 'cloth':
-            return hiss(out, {
-                type: 'lowpass',
-                from: 620,
-                to: 260,
-                time: 0.1 * long,
-                gain: 0.8 * g,
-            });
-    }
-}
+type Voice = { step: Layer[]; dig: Layer[]; break: Layer[]; place: Layer[] };
+const VOICES: Record<Material, Voice> = {
+    grass: {
+        step: [['grass', 1, 0.8]],
+        dig: [
+            ['grass', 0.85, 0.7],
+            ['soft', 1, 0.25],
+        ],
+        break: [
+            ['grass', 0.7, 1.1],
+            ['thud', 1.1, 0.4],
+        ],
+        place: [
+            ['grass', 0.9, 0.6],
+            ['soft', 0.9, 0.7],
+        ],
+    },
+    dirt: {
+        step: [
+            ['grass', 0.8, 0.7],
+            ['soft', 0.9, 0.2],
+        ],
+        dig: [
+            ['grass', 0.72, 0.7],
+            ['soft', 0.85, 0.4],
+        ],
+        break: [
+            ['grass', 0.6, 1.1],
+            ['thud', 1, 0.5],
+        ],
+        place: [
+            ['grass', 0.75, 0.5],
+            ['soft', 0.8, 0.8],
+        ],
+    },
+    sand: {
+        step: [
+            ['carpet', 0.85, 0.5],
+            ['grass', 0.9, 0.35],
+        ],
+        dig: [['grass', 0.65, 0.6]],
+        break: [
+            ['grass', 0.55, 1],
+            ['snow', 0.8, 0.4],
+        ],
+        place: [
+            ['carpet', 0.7, 0.8],
+            ['grass', 0.7, 0.4],
+        ],
+    },
+    stone: {
+        step: [['stone', 1, 0.7]],
+        dig: [['mining', 1.1, 0.55]],
+        break: [
+            ['mining', 0.8, 0.9],
+            ['chip', 0.7, 0.5],
+        ],
+        place: [
+            ['chip', 0.75, 0.8],
+            ['stone', 0.7, 0.5],
+        ],
+    },
+    wood: {
+        step: [['wood', 1, 0.8]],
+        dig: [['knock', 0.95, 0.7]],
+        break: [
+            ['plank', 0.85, 1],
+            ['knock', 0.7, 0.5],
+        ],
+        place: [['plank', 1.1, 0.9]],
+    },
+    leaves: {
+        step: [['grass', 1.2, 0.7]],
+        dig: [['grass', 1.3, 0.7]],
+        break: [
+            ['grass', 1.05, 0.9],
+            ['grass', 1.4, 0.5],
+        ],
+        place: [['grass', 1.15, 0.9]],
+    },
+    snow: {
+        step: [['snow', 1, 0.7]],
+        dig: [['snow', 1.1, 0.7]],
+        break: [['snow', 0.75, 1.1]],
+        place: [
+            ['snow', 0.9, 0.8],
+            ['soft', 1, 0.4],
+        ],
+    },
+    cloth: {
+        step: [['carpet', 1, 0.8]],
+        dig: [['carpet', 0.9, 0.8]],
+        break: [
+            ['carpet', 0.7, 1],
+            ['sleeve', 0.9, 0.6],
+        ],
+        place: [
+            ['carpet', 0.8, 0.8],
+            ['soft', 1, 0.5],
+        ],
+    },
+};
 
 // ---------- звуки игры ----------
+const under = (feet: Place) =>
+    solid.get(key(Math.round(feet.x), Math.round(feet.y - 0.6), Math.round(feet.z)));
+
 export function playStep(feet: Place, own = false) {
-    const type = solid.get(key(Math.round(feet.x), Math.round(feet.y - 0.6), Math.round(feet.z)));
-    if (type === undefined) return;
+    const type = under(feet);
     const out = output(own ? undefined : feet);
-    if (out) knock(out, materialOf(type), own ? 0.3 : 0.45);
+    if (out && type !== undefined) play(out, VOICES[materialOf(type)].step, own ? 0.4 : 0.7);
 }
 
 export function playLand(feet: Place, speed: number) {
     const out = output();
     if (!out) return;
-    const power = Math.min(speed / 20, 1);
-    tone(out, { from: 120, to: 55, time: 0.13, gain: 0.5 * power });
-    const type = solid.get(key(Math.round(feet.x), Math.round(feet.y - 0.6), Math.round(feet.z)));
-    if (type !== undefined) knock(out, materialOf(type), 0.5 * power, 1.3);
+    const power = Math.min(speed / 18, 1);
+    sample(out, ['thud', 1, 0.7], power);
+    const type = under(feet);
+    if (type !== undefined) play(out, VOICES[materialOf(type)].step, 0.8 * power);
 }
 
 export function playDig(at: Place, type: number) {
     const out = output(at);
-    if (out) knock(out, materialOf(type), 0.6);
+    if (out) play(out, VOICES[materialOf(type)].dig, 0.7);
 }
 
 export function playBreak(at: Place, type: number) {
     const out = output(at);
-    if (!out) return;
-    // несколько стуков вразнобой: блок рассыпается
-    knock(out, materialOf(type), 0.9, 1.8);
-    for (const delay of [45, 95])
-        setTimeout(() => ctx && knock(out, materialOf(type), 0.45, 1.3), delay);
+    if (out) play(out, VOICES[materialOf(type)].break);
 }
 
 export function playPlace(at: Place, type: number) {
     const out = output(at);
-    if (!out) return;
-    knock(out, materialOf(type), 0.75, 1.2);
-    tone(out, { from: 170, to: 110, time: 0.07, gain: 0.25 });
+    if (out) play(out, VOICES[materialOf(type)].place, 0.9);
 }
 
 export function playSwing(at?: Place) {
     const out = output(at);
-    if (out) hiss(out, { from: 500, to: 1500, q: 1.2, time: 0.16, gain: 0.4, attack: 0.05 });
+    if (out) sample(out, ['sleeve', 1.5, 0.35]);
 }
 
-// удар по игроку: рукой глухо, палкой со звонким деревянным щелчком
+// удар по игроку: рукой глухо, палкой с деревянным стуком
 export function playHit(at: Place | undefined, power: number) {
     const out = output(at);
     if (!out) return;
-    tone(out, { from: 160, to: 50, time: 0.16, gain: 0.8 });
-    hiss(out, { type: 'lowpass', from: 900, to: 250, time: 0.1, gain: 0.7 });
-    if (power <= 1) return;
-    tone(out, { type: 'triangle', from: 620, to: 380, time: 0.07, gain: 0.6 });
-    hiss(out, { from: 1900, q: 2, time: 0.05, gain: 0.8 });
+    if (power <= 1) return sample(out, ['punch', 1, 1]);
+    play(out, [
+        ['bat', 0.95, 1.1],
+        ['punch', 0.85, 0.7],
+    ]);
 }
 
 const notes = (list: number[], step: number, time: number, gain: number) => {
