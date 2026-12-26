@@ -5,6 +5,7 @@ import { Builder } from './Builder';
 import { Chunk } from './Chunk';
 import { Hand } from './Hand';
 import { Hotbar } from './Hotbar';
+import { Hud } from './Hud';
 import { Menu } from './Menu';
 import { Player } from './Player';
 import { Players } from './Players';
@@ -59,6 +60,7 @@ export default function App() {
             </div>
 
             <Hotbar selected={selected} />
+            <Hud />
             <Menu />
         </div>
     );

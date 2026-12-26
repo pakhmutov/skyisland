@@ -1,7 +1,8 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { randomUUID } from 'node:crypto';
 // тот же генератор острова, что и у клиента
-import { BLOCK_TYPES, POSES, W, key, setBlock, solid } from '../src/world';
+import { BLOCK_TYPES, POSES, W, key, resetWorld, setBlock, solid } from '../src/world';
+import { ENERGY_MAX, refill } from '../src/rules';
 
 const PORT = Number(process.env.PORT ?? 3001);
 const TICK = 50; // рассылаем позиции 20 раз в секунду
@@ -10,6 +11,7 @@ const REACH = 8; // у клиента 6, тут с запасом на заде�
 const PUSH_REACH = 4.5;
 const PUSH_COOLDOWN = 400,
     SWING_COOLDOWN = 150; // мс
+const RESET_EVERY = Number(process.env.RESET_MS ?? 60 * 60 * 1000); // откат мира раз в час
 const LIMIT = 64; // дальше от центра строить нельзя
 
 type Player = { x: number; y: number; z: number; ry: number; rx: number; pose: number };
@@ -21,6 +23,9 @@ const names = new Map<string, string>();
 const sockets = new Map<string, WebSocket>();
 // чем мир отличается от исходного острова
 const edits = new Map<string, Edit>();
+// откат по часам, ровно в :00, поэтому перезапуск сервера таймер не сбивает
+const nextReset = () => (Math.floor(Date.now() / RESET_EVERY) + 1) * RESET_EVERY;
+let resetAt = nextReset();
 
 const wss = new WebSocketServer({ port: PORT, maxPayload: 1024 });
 
@@ -36,13 +41,31 @@ wss.on('connection', (ws) => {
     const id = randomUUID();
     sockets.set(id, ws);
     const pushReady = cooldown(PUSH_COOLDOWN);
+    const energy = { value: ENERGY_MAX, at: Date.now() };
     const swingReady = cooldown(SWING_COOLDOWN);
-    ws.send(JSON.stringify({ t: 'hello', id, now: Date.now(), edits: [...edits.values()] }));
+    ws.send(
+        JSON.stringify({
+            t: 'hello',
+            id,
+            now: Date.now(),
+            resetAt,
+            energy: ENERGY_MAX,
+            edits: [...edits.values()],
+        }),
+    );
 
     ws.on('message', (raw) => {
         const m = parse(raw.toString());
         if (m?.t === 'move') onMove(id, m);
-        if (m?.t === 'edit') onEdit(id, m);
+        if (m?.t === 'edit') {
+            const now = Date.now();
+            const left = refill(energy.value, (now - energy.at) / 1000);
+            if (left >= 1 && onEdit(id, m)) {
+                energy.value = left - 1;
+                energy.at = now;
+                ws.send(JSON.stringify({ t: 'energy', value: energy.value }));
+            }
+        }
         if (m?.t === 'swing' && swingReady()) broadcast({ t: 'swing', id });
         if (m?.t === 'push' && pushReady()) onPush(id, m.id);
         if (m?.t === 'name') onName(id, m.name);
@@ -113,12 +136,13 @@ function onEdit(
     { x, y, z, type }: { x: number; y: number; z: number; type: number | null },
 ) {
     const player = players.get(id);
-    if (!player || !isAllowed(player, x, y, z, type)) return;
+    if (!player || !isAllowed(player, x, y, z, type)) return false;
 
     const edit: Edit = [x, y, z, type];
     setBlock(...edit);
     edits.set(key(x, y, z), edit);
     broadcast({ t: 'block', edit });
+    return true;
 }
 
 // клиенту не верим: все правила проверяем здесь
@@ -142,6 +166,14 @@ function overlaps(p: Player, x: number, y: number, z: number) {
     );
 }
 
-setInterval(() => broadcast({ t: 'state', players: Object.fromEntries(players) }), TICK);
+setInterval(() => {
+    if (Date.now() >= resetAt) {
+        edits.clear();
+        resetWorld();
+        resetAt = nextReset();
+        broadcast({ t: 'reset', resetAt });
+    }
+    broadcast({ t: 'state', players: Object.fromEntries(players) });
+}, TICK);
 
 console.log(`Sky Island server: ws://localhost:${PORT}`);

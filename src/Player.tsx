@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { PointerLockControls } from '@react-three/drei';
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import { CRAWL, CROUCH, POSES, STAND, collides, playerBody, playerPos } from './world';
 import { takePush } from './net';
+import { getSettings, subscribeSettings } from './settings';
 
 const JUMP = 8,
     GRAVITY = 25;
@@ -11,8 +12,7 @@ const SPRINT = 7.5,
     DOUBLE_TAP = 300; // бег: два быстрых W, мс между нажатиями
 const PUSH_SPEED = 11,
     PUSH_UP = 6;
-const FOV = 75,
-    SPRINT_FOV = 84;
+const SPRINT_FOV = 9; // на сколько шире обзор на бегу
 const SPAWN = new Vector3(8, 20, 8);
 
 export function Player() {
@@ -23,6 +23,7 @@ export function Player() {
     const eye = useRef(POSES[STAND].eye);
     const sprint = useRef(false);
     const crawl = useRef(false);
+    const { fov: baseFov, mouse } = useSyncExternalStore(subscribeSettings, getSettings);
 
     useEffect(() => {
         let lastW = 0;
@@ -62,6 +63,10 @@ export function Player() {
         const k = keys.current;
         const p = pos.current;
         const v = vel.current;
+
+        // мир откатился, и мы оказались внутри земли: поднимаемся на поверхность
+        for (let i = 0; i < 64 && collides(p, POSES[playerBody.pose].h); i++)
+            p.y = Math.round(p.y) + 0.5;
 
         // поза: если над головой блок, остаёмся пригнувшись
         let pose = crawl.current ? CRAWL : k.ShiftLeft ? CROUCH : STAND;
@@ -124,7 +129,7 @@ export function Player() {
         if (camera instanceof PerspectiveCamera) {
             const fov = MathUtils.damp(
                 camera.fov,
-                running && move.lengthSq() > 0 ? SPRINT_FOV : FOV,
+                running && move.lengthSq() > 0 ? baseFov + SPRINT_FOV : baseFov,
                 10,
                 dt,
             );
@@ -135,6 +140,6 @@ export function Player() {
         }
     });
 
-    // мышку захватывает только кнопка Play
-    return <PointerLockControls selector="#play" />;
+    // мышку захватывают только кнопки меню с классом lock
+    return <PointerLockControls selector=".lock" pointerSpeed={mouse} />;
 }

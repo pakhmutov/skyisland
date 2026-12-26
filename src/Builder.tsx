@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Box3, BoxGeometry, EdgesGeometry, LineSegments, Ray, Vector3 } from 'three';
 import { POSES, W, key, overlapsPlayer, pickBlock, solid } from './world';
-import { remotes, sendEdit, sendPush, sendSwing } from './net';
+import { getEnergy, remotes, sendEdit, sendPush, sendSwing, showTired } from './net';
 import { swingHand } from './swing';
 
 const REACH = 6; // как далеко дотягивается рука
@@ -51,6 +51,7 @@ export function Builder({ selected }: { selected: number }) {
             const target = e.button === 0 ? pickPlayer(camera.position, dir) : null;
             if (target && (!hit || target.dist < hit.dist)) return sendPush(target.id);
             if (!hit) return;
+            if (getEnergy() < 1) return showTired();
 
             // сами мир не меняем: просим сервер и ждём, пока он разошлёт изменение
             if (e.button === 0) sendEdit(hit.x, hit.y, hit.z, null);

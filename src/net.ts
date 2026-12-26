@@ -1,3 +1,4 @@
+import { ENERGY_MAX, refill } from './rules';
 import { commitWorld, resetWorld, setBlock } from './world';
 
 export type Remote = { x: number; y: number; z: number; ry: number; rx: number; pose: number };
@@ -17,6 +18,19 @@ export function takePush() {
     push = null;
     return p;
 }
+
+// запас блоков: сервер присылает число, а между сообщениями досчитываем сами
+let energy = { value: ENERGY_MAX, at: 0 };
+let tiredAt = -Infinity;
+export const getEnergy = () => refill(energy.value, (performance.now() - energy.at) / 1000);
+export const lastTired = () => tiredAt;
+export const showTired = () => {
+    tiredAt = performance.now();
+};
+
+// когда остров откатится, в миллисекундах по часам сервера
+let resetAt = 0;
+export const getResetAt = () => resetAt;
 
 let socket: WebSocket | null = null;
 let myId = '';
@@ -66,6 +80,8 @@ export function connect() {
             if (m.t === 'hello') {
                 myId = m.id;
                 clockShift = m.now - Date.now();
+                resetAt = m.resetAt;
+                energy = { value: m.energy, at: performance.now() };
                 send({ t: 'name', name: loadName() });
                 // чистый остров + всё, что на нём уже успели изменить
                 resetWorld();
@@ -76,6 +92,12 @@ export function connect() {
                 setBlock(...(m.edit as Edit));
                 commitWorld();
             }
+            if (m.t === 'reset') {
+                resetAt = m.resetAt;
+                resetWorld();
+                commitWorld();
+            }
+            if (m.t === 'energy') energy = { value: m.value, at: performance.now() };
             if (m.t === 'swing') swings.set(m.id, performance.now());
             if (m.t === 'push') push = { x: m.x, z: m.z };
             if (m.t === 'names') {
