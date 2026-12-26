@@ -28,6 +28,7 @@ import { PLACE_EVERY } from './rules';
 import { CRACKS } from './textures';
 import { remotes, sendDig, sendEdit, sendPush, sendSwing, sendUndig } from './net';
 import { isPlaying, isTouch, subscribePlaying, touch, touchActions } from './input';
+import { playDig, playSwing } from './sound';
 import { swingHand } from './swing';
 
 const REACH = 6; // как далеко дотягивается рука
@@ -134,15 +135,20 @@ export function Builder({ item }: { item: number }) {
         }
         // сервер промолчал: пробуем ещё раз
         if (d.time > need + 1) dig.current = null;
-        if (performance.now() - timers.current.swing > 260) swing();
+        if (performance.now() - timers.current.swing > 260) {
+            swing();
+            playDig(hit, type);
+        }
         return Math.min(1, d.time / need);
     };
 
     useFrame((_, delta) => {
         for (const tap of touchActions.splice(0)) {
             const dir = aimDir(camera, tap);
-            if (tryPush(dir)) swing();
-            else tryPlace(dir);
+            if (tryPush(dir)) {
+                swing();
+                playSwing();
+            } else tryPlace(dir);
         }
 
         const dir = aimDir(camera, touch.aim ?? undefined);
@@ -170,6 +176,7 @@ export function Builder({ item }: { item: number }) {
                 buttons.current.left = true;
                 tryPush(aimDir(camera));
                 swing();
+                playSwing();
             }
         };
         const onUp = () => {

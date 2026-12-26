@@ -132,6 +132,17 @@ export const subscribeHill = (fn: () => void) => {
     };
 };
 
+// сырые сообщения сервера, нужны звукам
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type MessageListener = (m: any) => void;
+const messageListeners = new Set<MessageListener>();
+export const onMessage = (fn: MessageListener) => {
+    messageListeners.add(fn);
+    return () => {
+        messageListeners.delete(fn);
+    };
+};
+
 let socket: WebSocket | null = null;
 let myId = '';
 
@@ -177,6 +188,7 @@ export function connect() {
         ws.onmessage = (e) => {
             if (socket !== ws) return;
             const m = JSON.parse(e.data);
+            messageListeners.forEach((fn) => fn(m));
             if (m.t === 'hello') {
                 myId = m.id;
                 clockShift = m.now - Date.now();

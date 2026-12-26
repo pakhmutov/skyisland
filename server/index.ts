@@ -267,6 +267,7 @@ function onPush(from: string, to: unknown, power: number) {
         x /= length;
         z /= length;
     }
+    broadcast({ t: 'hit', id: to, power }); // чтобы удар услышали все рядом
     bots.get(to as string)?.push(x, z, power);
     sockets.get(to as string)?.send(JSON.stringify({ t: 'push', x, z, power }));
     return true;

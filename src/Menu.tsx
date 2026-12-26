@@ -7,6 +7,7 @@ import {
     type ReactNode,
 } from 'react';
 import { getSession, isPlayingInOtherTab, join, loadName, setName, subscribe } from './net';
+import { startAudio } from './sound';
 import { isPlaying, isTouch, needsHomeScreen, startPlaying, subscribePlaying } from './input';
 import { getInventory, subscribeInventory } from './inventory';
 import { changeSettings, getSettings, subscribeSettings } from './settings';
@@ -169,6 +170,7 @@ export function Menu() {
     }, []);
 
     const enter = () => {
+        startAudio();
         join();
         startPlaying();
     };
@@ -272,6 +274,15 @@ export function Menu() {
                         step={0.05}
                         value={settings.mouse}
                         onChange={(mouse) => changeSettings({ mouse })}
+                    />
+                    <Slider
+                        label="Sound"
+                        text={settings.volume ? `${Math.round(settings.volume * 100)}%` : 'off'}
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={settings.volume}
+                        onChange={(volume) => changeSettings({ volume })}
                     />
                     <label style={{ textAlign: 'left' }}>
                         <input

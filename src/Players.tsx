@@ -15,7 +15,8 @@ import {
 import { swingAngle } from './swing';
 import { HeldItem } from './HeldItem';
 import { EMPTY, STICK } from './rules';
-import { CRAWL, CROUCH, POSES, playerBody, playerPos } from './world';
+import { playStep } from './sound';
+import { CRAWL, CROUCH, POSES, playerBody, playerPos, STAND } from './world';
 
 const SEND_EVERY = 0.05; // шлём свою позицию 20 раз в секунду
 const SHIRTS = ['#e53935', '#1e88e5', '#fdd835', '#8e24aa', '#fb8c00', '#00acc1'];
@@ -140,7 +141,10 @@ function Avatar({ id, name }: { id: string; name: string }) {
         // чем быстрее идёт, тем шире шаг
         const speed = w.ready ? Math.min(Math.hypot(dx, dz) / Math.max(delta, 0.001), 6) : 0;
         w.ready = true;
+        const strides = Math.floor(w.phase / Math.PI);
         w.phase += speed * delta * 2.2;
+        // в воздухе под ногами пусто, и playStep сам промолчит
+        if (Math.floor(w.phase / Math.PI) > strides && target.pose === STAND) playStep(target);
         w.swing = MathUtils.damp(w.swing, Math.min(speed / 5, 1) * 0.8, 10, delta);
         const angle = Math.sin(w.phase) * w.swing;
         const reach = w.crawl * -2.7; // ползком руки вытянуты вперёд

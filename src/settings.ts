@@ -1,8 +1,9 @@
-export type Settings = { fov: number; mouse: number; bob: boolean };
+export type Settings = { fov: number; mouse: number; bob: boolean; volume: number };
 
 const DEFAULTS: Settings = {
     fov: 75,
     mouse: 1,
+    volume: 0.6,
     // кого укачивает, у того покачивание сразу выключено
     bob: !matchMedia('(prefers-reduced-motion: reduce)').matches,
 };
@@ -13,6 +14,7 @@ function load(): Settings {
         return {
             fov: Number.isFinite(saved.fov) ? saved.fov : DEFAULTS.fov,
             mouse: Number.isFinite(saved.mouse) ? saved.mouse : DEFAULTS.mouse,
+            volume: Number.isFinite(saved.volume) ? saved.volume : DEFAULTS.volume,
             bob: typeof saved.bob === 'boolean' ? saved.bob : DEFAULTS.bob,
         };
     } catch {

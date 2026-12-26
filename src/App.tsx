@@ -15,6 +15,7 @@ import { Player } from './Player';
 import { Players } from './Players';
 import { Scoreboard } from './Scoreboard';
 import { Sky } from './Sky';
+import { Sounds } from './Sounds';
 import { TouchControls } from './TouchControls';
 import { isPlaying, isTouch, subscribePlaying } from './input';
 import { SLOTS, getInventory, selectSlot, subscribeInventory } from './inventory';
@@ -56,6 +57,7 @@ export default function App() {
                 <Builder item={item} />
                 <Hand item={item} />
                 <Particles />
+                <Sounds />
                 <Hill />
                 <OtherDigs />
                 <Players />

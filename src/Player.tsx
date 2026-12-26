@@ -5,6 +5,7 @@ import { Camera, Euler, MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import { CRAWL, CROUCH, POSES, STAND, collides, playerBody, playerPos } from './world';
 import { onTick, takeSpawn, takePush } from './net';
 import { isPlaying, isTouch, subscribePlaying, touch } from './input';
+import { playLand, playStep } from './sound';
 import { motion } from './swing';
 import { getSettings, subscribeSettings } from './settings';
 
@@ -162,7 +163,10 @@ export function Player() {
         if (collides(p, h)) {
             p.y -= dy;
             if (v.y < 0) onGround.current = true;
-            if (v.y < -6 && !wasOnGround) dip.current = Math.min(-v.y * 0.018, 0.35);
+            if (v.y < -6 && !wasOnGround) {
+                dip.current = Math.min(-v.y * 0.018, 0.35);
+                playLand(p, -v.y);
+            }
             v.y = 0;
         }
 
@@ -184,7 +188,11 @@ export function Player() {
             9,
             dt,
         );
+        const strides = Math.floor(motion.phase / Math.PI);
         motion.phase += pace * 1.7 * dt;
+        // присел или ползёшь: крадёшься бесшумно
+        if (Math.floor(motion.phase / Math.PI) > strides && onGround.current && pose === STAND)
+            playStep(p, true);
         motion.vy = MathUtils.damp(motion.vy, onGround.current ? 0 : v.y, 12, dt);
         if (bob) {
             camera.position.y -= Math.abs(Math.sin(motion.phase)) * 0.07 * motion.amp + dip.current;
