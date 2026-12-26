@@ -10,11 +10,12 @@ const EYE = 1.6;
 const REACH = 8; // у клиента 6, тут с запасом на задержку сети
 const LIMIT = 64; // дальше от центра строить нельзя
 
-type Player = { x: number; y: number; z: number; ry: number };
+type Player = { x: number; y: number; z: number; ry: number; rx: number };
 type Edit = [x: number, y: number, z: number, type: number | null];
 
 // игрок появляется здесь после первого сообщения о своей позиции
 const players = new Map<string, Player>();
+const names = new Map<string, string>();
 // чем мир отличается от исходного острова
 const edits = new Map<string, Edit>();
 
@@ -36,8 +37,12 @@ wss.on('connection', (ws) => {
         const m = parse(raw.toString());
         if (m?.t === 'move') onMove(id, m);
         if (m?.t === 'edit') onEdit(id, m);
+        if (m?.t === 'name') onName(id, m.name);
     });
-    ws.on('close', () => players.delete(id));
+    ws.on('close', () => {
+        players.delete(id);
+        names.delete(id);
+    });
     ws.on('error', () => ws.terminate());
 });
 
@@ -49,8 +54,17 @@ function parse(raw: string) {
     }
 }
 
-function onMove(id: string, { x, y, z, ry }: Player) {
-    if ([x, y, z, ry].every(Number.isFinite)) players.set(id, { x, y, z, ry });
+function onMove(id: string, { x, y, z, ry, rx }: Player) {
+    if ([x, y, z, ry, rx].every(Number.isFinite)) players.set(id, { x, y, z, ry, rx });
+}
+
+function onName(id: string, name: unknown) {
+    if (typeof name !== 'string') return;
+    // выкидываем управляющие и невидимые символы, оставляем 16 знаков
+    const clean = [...name.replace(/\p{C}/gu, '').trim()].slice(0, 16).join('') || 'Player';
+    if (names.get(id) === clean) return;
+    names.set(id, clean);
+    broadcast({ t: 'names', names: Object.fromEntries(names) });
 }
 
 function onEdit(

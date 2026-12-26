@@ -1,41 +1,42 @@
 import { useEffect, useState } from 'react';
-import { Canvas, events } from '@react-three/fiber';
+import { Canvas } from '@react-three/fiber';
 import { Stats } from '@react-three/drei';
+import { Builder } from './Builder';
 import { Chunk } from './Chunk';
-import { BLOCK_TYPES } from './world';
 import { Hotbar } from './Hotbar';
+import { Menu } from './Menu';
 import { Player } from './Player';
 import { Players } from './Players';
 import { Sky } from './Sky';
+import { BLOCK_TYPES } from './world';
 
 export default function App() {
     const [selected, setSelected] = useState(0);
 
     useEffect(() => {
+        const count = BLOCK_TYPES.length;
         const onKey = (e: KeyboardEvent) => {
             const n = Number(e.key) - 1;
-            if (n >= 0 && n < BLOCK_TYPES.length) setSelected(n);
+            if (document.pointerLockElement && n >= 0 && n < count) setSelected(n);
+        };
+        const onWheel = (e: WheelEvent) => {
+            if (document.pointerLockElement)
+                setSelected((s) => (s + Math.sign(e.deltaY) + count) % count);
         };
         window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
+        window.addEventListener('wheel', onWheel);
+        return () => {
+            window.removeEventListener('keydown', onKey);
+            window.removeEventListener('wheel', onWheel);
+        };
     }, []);
 
     return (
         <div style={{ width: '100vw', height: '100vh', position: 'relative' }}>
-            <Canvas
-                camera={{ fov: 75 }}
-                events={(store) => ({
-                    ...events(store),
-                    compute(_e, state) {
-                        state.pointer.set(0, 0);
-                        state.raycaster.setFromCamera(state.pointer, state.camera);
-                    },
-                })}
-                flat
-                shadows="percentage"
-            >
-                <Chunk selected={selected} />
+            <Canvas flat shadows="percentage" camera={{ fov: 75 }}>
+                <Chunk />
                 <Player />
+                <Builder selected={selected} />
                 <Players />
                 <Sky />
                 <Stats />
@@ -56,6 +57,7 @@ export default function App() {
             </div>
 
             <Hotbar selected={selected} />
+            <Menu />
         </div>
     );
 }

@@ -1,6 +1,6 @@
 import { commitWorld, resetWorld, setBlock } from './world';
 
-export type Remote = { x: number; y: number; z: number; ry: number };
+export type Remote = { x: number; y: number; z: number; ry: number; rx: number };
 type Edit = [x: number, y: number, z: number, type: number | null];
 
 const URL = import.meta.env.VITE_WS_URL ?? `ws://${location.hostname}:3001`;
@@ -15,10 +15,12 @@ let myId = '';
 let clockShift = 0;
 export const serverNow = () => (Date.now() + clockShift) / 1000;
 
-// список id отдельно: React перерисуется, только когда кто-то зашёл или вышел
-let ids: string[] = [];
+// кто в игре: React перерисуется, только когда кто-то зашёл, вышел или сменил ник
+type Member = { id: string; name: string };
+let names: Record<string, string> = {};
+let roster: Member[] = [];
 const listeners = new Set<() => void>();
-export const getIds = () => ids;
+export const getRoster = () => roster;
 export const subscribe = (fn: () => void) => {
     listeners.add(fn);
     return () => {
@@ -30,11 +32,14 @@ function applyState(players: Record<string, Remote>) {
     remotes.clear();
     for (const [id, p] of Object.entries(players)) if (id !== myId) remotes.set(id, p);
 
-    const next = [...remotes.keys()];
-    if (next.join() !== ids.join()) {
-        ids = next;
-        listeners.forEach((fn) => fn());
-    }
+    updateRoster();
+}
+
+function updateRoster() {
+    const next = [...remotes.keys()].map((id) => ({ id, name: names[id] ?? 'Player' }));
+    if (JSON.stringify(next) === JSON.stringify(roster)) return;
+    roster = next;
+    listeners.forEach((fn) => fn());
 }
 
 // возвращает функцию, которая закрывает соединение
@@ -51,6 +56,7 @@ export function connect() {
             if (m.t === 'hello') {
                 myId = m.id;
                 clockShift = m.now - Date.now();
+                send({ t: 'name', name: loadName() });
                 // чистый остров + всё, что на нём уже успели изменить
                 resetWorld();
                 for (const edit of m.edits as Edit[]) setBlock(...edit);
@@ -59,6 +65,10 @@ export function connect() {
             if (m.t === 'block') {
                 setBlock(...(m.edit as Edit));
                 commitWorld();
+            }
+            if (m.t === 'names') {
+                names = m.names;
+                updateRoster();
             }
             if (m.t === 'state') applyState(m.players);
         };
@@ -86,3 +96,21 @@ export const sendMove = (p: Remote) => send({ t: 'move', ...p });
 // type = null: сломать блок
 export const sendEdit = (x: number, y: number, z: number, type: number | null) =>
     send({ t: 'edit', x, y, z, type });
+
+// ник помним в браузере, чтобы не вводить каждый раз
+export function loadName() {
+    try {
+        return localStorage.getItem('name') ?? '';
+    } catch {
+        return '';
+    }
+}
+
+export function setName(name: string) {
+    try {
+        localStorage.setItem('name', name);
+    } catch {
+        // приватное окно: просто не запомним
+    }
+    send({ t: 'name', name });
+}

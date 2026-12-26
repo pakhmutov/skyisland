@@ -1,61 +1,129 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Group, Vector3 } from 'three';
-import { connect, getIds, remotes, sendMove, subscribe } from './net';
+import { CanvasTexture, Group, MathUtils, SRGBColorSpace, Vector3 } from 'three';
+import { connect, getRoster, remotes, sendMove, subscribe } from './net';
 import { playerPos } from './world';
 
 const SEND_EVERY = 0.05; // шлём свою позицию 20 раз в секунду
 const SHIRTS = ['#e53935', '#1e88e5', '#fdd835', '#8e24aa', '#fb8c00', '#00acc1'];
+const SKIN = '#e0a878',
+    PANTS = '#3b4a8c',
+    HAIR = '#4a2f1b';
 
-function Avatar({ id }: { id: string }) {
+type Vec3 = [number, number, number];
+
+function Box({ at, size, color }: { at: Vec3; size: Vec3; color: string }) {
+    return (
+        <mesh castShadow position={at}>
+            <boxGeometry args={size} />
+            <meshLambertMaterial color={color} />
+        </mesh>
+    );
+}
+
+function NameTag({ name }: { name: string }) {
+    const { texture, width } = useMemo(() => {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d')!;
+        const font = 'bold 40px monospace';
+        ctx.font = font;
+        canvas.width = Math.ceil(ctx.measureText(name).width) + 24;
+        canvas.height = 56;
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.font = font; // смена размера холста сбрасывает шрифт
+        ctx.fillStyle = 'white';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(name, 12, 30);
+        const texture = new CanvasTexture(canvas);
+        texture.colorSpace = SRGBColorSpace;
+        return { texture, width: canvas.width / canvas.height };
+    }, [name]);
+    useEffect(() => () => texture.dispose(), [texture]);
+
+    return (
+        <sprite position={[0, 2.15, 0]} scale={[width * 0.3, 0.3, 1]}>
+            <spriteMaterial map={texture} transparent depthWrite={false} />
+        </sprite>
+    );
+}
+
+function Avatar({ id, name }: { id: string; name: string }) {
     const group = useRef<Group>(null);
-    const ready = useRef(false);
+    const head = useRef<Group>(null);
+    const armL = useRef<Group>(null);
+    const armR = useRef<Group>(null);
+    const legL = useRef<Group>(null);
+    const legR = useRef<Group>(null);
+    const walk = useRef({ ready: false, phase: 0, swing: 0 });
     const shirt = SHIRTS[parseInt(id.slice(0, 4), 16) % SHIRTS.length];
 
     useFrame((_, delta) => {
         const g = group.current;
         const target = remotes.get(id);
         if (!g || !target) return;
+        const w = walk.current;
 
         // позиция приходит 20 раз в секунду, а кадров 60: плавно догоняем
-        const k = ready.current ? 1 - Math.exp(-15 * delta) : 1;
-        ready.current = true;
-        g.position.x += (target.x - g.position.x) * k;
+        const k = w.ready ? 1 - Math.exp(-15 * delta) : 1;
+        const dx = (target.x - g.position.x) * k;
+        const dz = (target.z - g.position.z) * k;
+        g.position.x += dx;
         g.position.y += (target.y - g.position.y) * k;
-        g.position.z += (target.z - g.position.z) * k;
+        g.position.z += dz;
 
         // поворачиваемся по короткой стороне
         const turn = target.ry - g.rotation.y;
         g.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
+        head.current!.rotation.x += (-target.rx - head.current!.rotation.x) * k;
+
+        // чем быстрее идёт, тем шире шаг
+        const speed = w.ready ? Math.min(Math.hypot(dx, dz) / Math.max(delta, 0.001), 6) : 0;
+        w.ready = true;
+        w.phase += speed * delta * 2.2;
+        w.swing = MathUtils.damp(w.swing, Math.min(speed / 5, 1) * 0.8, 10, delta);
+        const angle = Math.sin(w.phase) * w.swing;
+        armL.current!.rotation.x = legR.current!.rotation.x = angle;
+        armR.current!.rotation.x = legL.current!.rotation.x = -angle;
     });
 
     return (
         <group ref={group}>
-            <mesh castShadow position={[0, 0.35, 0]}>
-                <boxGeometry args={[0.45, 0.7, 0.25]} />
-                <meshStandardMaterial color="#37474f" />
-            </mesh>
-            <mesh castShadow position={[0, 1, 0]}>
-                <boxGeometry args={[0.6, 0.6, 0.3]} />
-                <meshStandardMaterial color={shirt} />
-            </mesh>
-            <mesh castShadow position={[0, 1.55, 0]}>
-                <boxGeometry args={[0.45, 0.45, 0.45]} />
-                <meshStandardMaterial color="#ffcc99" />
-            </mesh>
-            {/* глаза, чтобы было видно, куда смотрит */}
-            {[-0.1, 0.1].map((x) => (
-                <mesh key={x} position={[x, 1.58, 0.23]}>
-                    <boxGeometry args={[0.08, 0.08, 0.02]} />
-                    <meshStandardMaterial color="#212121" />
-                </mesh>
+            <group ref={head} position={[0, 1.35, 0]}>
+                <Box at={[0, 0.22, 0]} size={[0.45, 0.45, 0.45]} color={SKIN} />
+                <Box at={[0, 0.4, 0]} size={[0.47, 0.14, 0.47]} color={HAIR} />
+                <Box at={[-0.1, 0.22, 0.225]} size={[0.08, 0.07, 0.02]} color="#1b1b3a" />
+                <Box at={[0.1, 0.22, 0.225]} size={[0.08, 0.07, 0.02]} color="#1b1b3a" />
+                <Box at={[0, 0.09, 0.225]} size={[0.14, 0.04, 0.02]} color="#9c6644" />
+            </group>
+            <Box at={[0, 1.02, 0]} size={[0.45, 0.66, 0.25]} color={shirt} />
+
+            {/* конечности крутятся вокруг плеча и бедра, поэтому кубики опущены вниз от центра группы */}
+            {[
+                { ref: armL, x: 0.325 },
+                { ref: armR, x: -0.325 },
+            ].map(({ ref, x }) => (
+                <group key={x} ref={ref} position={[x, 1.32, 0]}>
+                    <Box at={[0, -0.12, 0]} size={[0.2, 0.3, 0.24]} color={shirt} />
+                    <Box at={[0, -0.45, 0]} size={[0.19, 0.36, 0.23]} color={SKIN} />
+                </group>
             ))}
+            {[
+                { ref: legL, x: 0.115 },
+                { ref: legR, x: -0.115 },
+            ].map(({ ref, x }) => (
+                <group key={x} ref={ref} position={[x, 0.7, 0]}>
+                    <Box at={[0, -0.35, 0]} size={[0.215, 0.7, 0.24]} color={PANTS} />
+                </group>
+            ))}
+
+            <NameTag name={name} />
         </group>
     );
 }
 
 export function Players() {
-    const ids = useSyncExternalStore(subscribe, getIds);
+    const roster = useSyncExternalStore(subscribe, getRoster);
     const elapsed = useRef(0);
 
     useEffect(() => connect(), []);
@@ -70,8 +138,9 @@ export function Players() {
             y: playerPos.y,
             z: playerPos.z,
             ry: Math.atan2(look.x, look.z),
+            rx: Math.asin(MathUtils.clamp(look.y, -1, 1)),
         });
     });
 
-    return ids.map((id) => <Avatar key={id} id={id} />);
+    return roster.map((p) => <Avatar key={p.id} id={p.id} name={p.name} />);
 }

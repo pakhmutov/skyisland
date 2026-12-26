@@ -1,17 +1,15 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { InstancedBufferAttribute, InstancedMesh, Object3D } from 'three';
-import type { ThreeEvent } from '@react-three/fiber';
-import { solid, key, getBlocks, subscribeWorld, overlapsPlayer } from './world';
-import { sendEdit } from './net';
+import { getBlocks, subscribeWorld } from './world';
 import { BLOCK_TILES, createBlockMaterial } from './textures';
 
 const MAX = 50000; // сколько блоков можем нарисовать
-const REACH = 6; // как далеко дотягивается рука
 
 const material = createBlockMaterial();
 const TILE_DATA = new Float32Array(MAX * 3);
 
-export function Chunk({ selected }: { selected: number }) {
+// только рисует мир, вся логика в Builder и world
+export function Chunk() {
     const ref = useRef<InstancedMesh>(null);
     const tiles = useRef<InstancedBufferAttribute>(null);
     const blocks = useSyncExternalStore(subscribeWorld, getBlocks);
@@ -33,33 +31,8 @@ export function Chunk({ selected }: { selected: number }) {
         mesh.computeBoundingSphere();
     }, [blocks]);
 
-    const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
-        e.stopPropagation();
-        if (!document.pointerLockElement || e.distance > REACH) return;
-        if (e.instanceId === undefined) return;
-        const b = blocks[e.instanceId];
-
-        // сами мир не меняем: просим сервер и ждём, пока он разошлёт изменение
-        if (e.button === 0) {
-            sendEdit(b.x, b.y, b.z, null);
-        } else if (e.button === 2 && e.face) {
-            const n = e.face.normal;
-            const x = b.x + Math.round(n.x);
-            const y = b.y + Math.round(n.y);
-            const z = b.z + Math.round(n.z);
-            if (solid.has(key(x, y, z)) || overlapsPlayer(x, y, z)) return;
-            sendEdit(x, y, z, selected);
-        }
-    };
-
     return (
-        <instancedMesh
-            ref={ref}
-            args={[undefined, material, MAX]}
-            onPointerDown={onPointerDown}
-            castShadow
-            receiveShadow
-        >
+        <instancedMesh ref={ref} args={[undefined, material, MAX]} castShadow receiveShadow>
             <boxGeometry>
                 <instancedBufferAttribute
                     ref={tiles}

@@ -156,3 +156,44 @@ export function collides(p: Vector3) {
                 if (solid.has(key(x, y, z))) return true;
     return false;
 }
+
+// ---------- прицел ----------
+export type Hit = { x: number; y: number; z: number; nx: number; ny: number; nz: number };
+
+// идём по лучу из клетки в клетку до первого блока. n это сторона, в которую попали
+export function pickBlock(from: Vector3, dir: Vector3, reach: number): Hit | null {
+    let x = Math.round(from.x),
+        y = Math.round(from.y),
+        z = Math.round(from.z);
+    const sx = Math.sign(dir.x),
+        sy = Math.sign(dir.y),
+        sz = Math.sign(dir.z);
+    // длина луча между границами клеток и до ближайшей границы, по каждой оси
+    const stepX = Math.abs(1 / dir.x),
+        stepY = Math.abs(1 / dir.y),
+        stepZ = Math.abs(1 / dir.z);
+    let tx = sx ? (x + sx * 0.5 - from.x) / dir.x : Infinity;
+    let ty = sy ? (y + sy * 0.5 - from.y) / dir.y : Infinity;
+    let tz = sz ? (z + sz * 0.5 - from.z) / dir.z : Infinity;
+
+    while (Math.min(tx, ty, tz) <= reach) {
+        let nx = 0,
+            ny = 0,
+            nz = 0;
+        if (tx <= ty && tx <= tz) {
+            x += sx;
+            tx += stepX;
+            nx = -sx;
+        } else if (ty <= tz) {
+            y += sy;
+            ty += stepY;
+            ny = -sy;
+        } else {
+            z += sz;
+            tz += stepZ;
+            nz = -sz;
+        }
+        if (solid.has(key(x, y, z))) return { x, y, z, nx, ny, nz };
+    }
+    return null;
+}

@@ -2,22 +2,13 @@ import { useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { PointerLockControls } from '@react-three/drei';
 import { Vector3 } from 'three';
-import { solid, key, W, H, playerPos } from './world';
+import { collides, playerPos } from './world';
 
 const EYE = 1.6;
 const SPEED = 5,
     JUMP = 8,
-    GRAVITY = 25,
-    E = 0.001;
+    GRAVITY = 25;
 const SPAWN = new Vector3(8, 20, 8);
-
-function collides(p: Vector3) {
-    for (let x = Math.round(p.x - W + E); x <= Math.round(p.x + W - E); x++)
-        for (let y = Math.round(p.y + E); y <= Math.round(p.y + H - E); y++)
-            for (let z = Math.round(p.z - W + E); z <= Math.round(p.z + W - E); z++)
-                if (solid.has(key(x, y, z))) return true;
-    return false;
-}
 
 export function Player() {
     const keys = useRef<Record<string, boolean>>({});
@@ -26,13 +17,23 @@ export function Player() {
     const onGround = useRef(false);
 
     useEffect(() => {
-        const down = (e: KeyboardEvent) => (keys.current[e.code] = true);
-        const up = (e: KeyboardEvent) => (keys.current[e.code] = false);
+        const down = (e: KeyboardEvent) => {
+            // пока открыто меню, буквы идут в поле с ником, а не в игру
+            if (document.pointerLockElement) keys.current[e.code] = true;
+        };
+        const up = (e: KeyboardEvent) => {
+            keys.current[e.code] = false;
+        };
+        const release = () => {
+            keys.current = {};
+        };
         window.addEventListener('keydown', down);
         window.addEventListener('keyup', up);
+        document.addEventListener('pointerlockchange', release);
         return () => {
             window.removeEventListener('keydown', down);
             window.removeEventListener('keyup', up);
+            document.removeEventListener('pointerlockchange', release);
         };
     }, []);
 
@@ -42,10 +43,7 @@ export function Player() {
         const p = pos.current;
         const v = vel.current;
 
-        const forward = new Vector3();
-        camera.getWorldDirection(forward);
-        forward.y = 0;
-        forward.normalize();
+        const forward = camera.getWorldDirection(new Vector3()).setY(0).normalize();
         const right = new Vector3().crossVectors(forward, camera.up).normalize();
 
         const move = new Vector3();
@@ -63,10 +61,11 @@ export function Player() {
         p.z += move.z;
         if (collides(p)) p.z -= move.z;
 
-        p.y += v.y * dt;
+        const dy = v.y * dt;
+        p.y += dy;
         onGround.current = false;
         if (collides(p)) {
-            p.y -= v.y * dt;
+            p.y -= dy;
             if (v.y < 0) onGround.current = true;
             v.y = 0;
         }
@@ -79,5 +78,6 @@ export function Player() {
         playerPos.copy(p);
     });
 
-    return <PointerLockControls />;
+    // мышку захватывает только кнопка Play
+    return <PointerLockControls selector="#play" />;
 }
