@@ -6,13 +6,105 @@ export const BLOCK_TYPES = [
     { name: 'stone', color: '#9e9e9e' },
     { name: 'wood', color: '#a1887f' },
     { name: 'sand', color: '#e6d690' },
+    { name: 'leaves', color: '#2e7d32' },
 ];
+const GRASS = 0,
+    DIRT = 1,
+    STONE = 2,
+    WOOD = 3,
+    SAND = 4,
+    LEAVES = 5;
 
-// занятые клетки
-export const solid = new Set<string>();
+export type Block = { x: number; y: number; z: number; type: number };
+
 export const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
-// размеры и позиция игрока
+// все блоки мира
+export const solid = new Map<string, number>();
+// только блоки с открытой стороной: их и рисуем
+export const visible = new Map<string, Block>();
+
+const SIDES = [
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 1, 0],
+    [0, -1, 0],
+    [0, 0, 1],
+    [0, 0, -1],
+];
+
+function refresh(x: number, y: number, z: number) {
+    const k = key(x, y, z);
+    const type = solid.get(k);
+    const open = SIDES.some(([a, b, c]) => !solid.has(key(x + a, y + b, z + c)));
+    if (type !== undefined && open) visible.set(k, { x, y, z, type });
+    else visible.delete(k);
+}
+
+// type = null убирает блок
+export function setBlock(x: number, y: number, z: number, type: number | null) {
+    if (type === null) solid.delete(key(x, y, z));
+    else solid.set(key(x, y, z), type);
+    refresh(x, y, z);
+    SIDES.forEach(([a, b, c]) => refresh(x + a, y + b, z + c));
+}
+
+// ---------- остров ----------
+const R = 50;
+const TREES = [
+    [-20, 10],
+    [15, -18],
+    [-10, -22],
+    [25, 14],
+    [-28, -8],
+    [4, 26],
+    [0, -8],
+];
+
+// верх и низ острова в точке, null если там пустота
+function column(x: number, z: number) {
+    const a = Math.atan2(z, x);
+    const edge = R * (0.85 + 0.08 * Math.sin(a * 3) + 0.05 * Math.sin(a * 7 + 1));
+    const t = Math.hypot(x, z) / edge;
+    if (t >= 1) return null;
+
+    const inner = 1 - t * t; // 1 в центре, 0 на краю
+    const hills = Math.sin(x / 9) * 2.5 + Math.cos(z / 11) * 2.5 + Math.sin((x + z) / 17) * 2;
+    const rough = (Math.sin(x * 0.9) * Math.cos(z * 0.7) + 1) * 1.5;
+    const top = Math.round(2 + hills * Math.min(1, inner * 2));
+    const bottom = Math.round(top - 2 - inner * (18 + rough));
+    return { top, bottom };
+}
+
+function generate() {
+    for (let x = -R; x <= R; x++)
+        for (let z = -R; z <= R; z++) {
+            const c = column(x, z);
+            if (!c) continue;
+            const surface = c.top <= 0 ? SAND : GRASS;
+            for (let y = c.bottom; y <= c.top; y++)
+                solid.set(key(x, y, z), y === c.top ? surface : y > c.top - 3 ? DIRT : STONE);
+        }
+
+    for (const [x, z] of TREES) {
+        const c = column(x, z);
+        if (!c) continue;
+        for (let dy = 3; dy <= 5; dy++) {
+            const r = dy === 5 ? 1 : 2;
+            for (let dx = -r; dx <= r; dx++)
+                for (let dz = -r; dz <= r; dz++) solid.set(key(x + dx, c.top + dy, z + dz), LEAVES);
+        }
+        for (let dy = 1; dy <= 4; dy++) solid.set(key(x, c.top + dy, z), WOOD);
+    }
+
+    for (const k of solid.keys()) {
+        const [x, y, z] = k.split(',').map(Number);
+        refresh(x, y, z);
+    }
+}
+generate();
+
+// ---------- игрок ----------
 export const W = 0.3;
 export const H = 1.8;
 export const playerPos = new Vector3();
@@ -27,4 +119,14 @@ export function overlapsPlayer(x: number, y: number, z: number) {
         z + 0.5 > p.z - W &&
         z - 0.5 < p.z + W
     );
+}
+
+const E = 0.001;
+
+export function collides(p: Vector3) {
+    for (let x = Math.round(p.x - W + E); x <= Math.round(p.x + W - E); x++)
+        for (let y = Math.round(p.y + E); y <= Math.round(p.y + H - E); y++)
+            for (let z = Math.round(p.z - W + E); z <= Math.round(p.z + W - E); z++)
+                if (solid.has(key(x, y, z))) return true;
+    return false;
 }

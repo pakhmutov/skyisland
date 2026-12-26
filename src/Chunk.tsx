@@ -1,42 +1,27 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Object3D, InstancedMesh, Color } from 'three';
-import { BLOCK_TYPES, solid, key, overlapsPlayer } from './world';
 import type { ThreeEvent } from '@react-three/fiber';
+import { BLOCK_TYPES, solid, visible, key, setBlock, overlapsPlayer } from './world';
 
-const SIZE = 16;
-
-type Block = { x: number; y: number; z: number; type: number };
-
-function generate(): Block[] {
-    const list: Block[] = [];
-    for (let x = 0; x < SIZE; x++)
-        for (let z = 0; z < SIZE; z++) {
-            const h = Math.floor(4 + Math.sin(x / 3) * 2 + Math.cos(z / 4) * 2);
-            for (let y = 0; y < h; y++) {
-                const type = y === h - 1 ? 0 : y > h - 4 ? 1 : 2;
-                list.push({ x, y, z, type });
-            }
-        }
-    return list;
-}
+const MAX = 50000; // сколько блоков можем нарисовать
+const REACH = 6; // как далеко дотягивается рука
 
 export function Chunk({ selected }: { selected: number }) {
     const ref = useRef<InstancedMesh>(null);
-    const [blocks, setBlocks] = useState(generate);
+    const [blocks, setBlocks] = useState(() => [...visible.values()]);
 
     useLayoutEffect(() => {
-        solid.clear();
-        blocks.forEach((b) => solid.add(key(b.x, b.y, b.z)));
         const mesh = ref.current!;
         const dummy = new Object3D();
         const color = new Color();
-        blocks.forEach((b, i) => {
+        mesh.count = Math.min(blocks.length, MAX);
+        for (let i = 0; i < mesh.count; i++) {
+            const b = blocks[i];
             dummy.position.set(b.x, b.y, b.z);
             dummy.updateMatrix();
             mesh.setMatrixAt(i, dummy.matrix);
             mesh.setColorAt(i, color.set(BLOCK_TYPES[b.type].color));
-        });
-        mesh.count = blocks.length;
+        }
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
         mesh.computeBoundingSphere();
@@ -44,27 +29,26 @@ export function Chunk({ selected }: { selected: number }) {
 
     const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
         e.stopPropagation();
-        if (!document.pointerLockElement) return;
-        const id = e.instanceId;
-        if (id === undefined) return;
+        if (!document.pointerLockElement || e.distance > REACH) return;
+        if (e.instanceId === undefined) return;
+        const b = blocks[e.instanceId];
 
         if (e.button === 0) {
-            setBlocks((prev) => prev.filter((_, i) => i !== id));
-            return;
-        }
-
-        if (e.button === 2 && e.face) {
-            const b = blocks[id];
+            setBlock(b.x, b.y, b.z, null);
+        } else if (e.button === 2 && e.face) {
             const n = e.face.normal;
-            const pos = { x: b.x + n.x, y: b.y + n.y, z: b.z + n.z };
-            if (solid.has(key(pos.x, pos.y, pos.z))) return;
-            if (overlapsPlayer(pos.x, pos.y, pos.z)) return;
-            setBlocks((prev) => [...prev, { ...pos, type: selected }]);
-        }
+            const x = b.x + Math.round(n.x);
+            const y = b.y + Math.round(n.y);
+            const z = b.z + Math.round(n.z);
+            if (solid.has(key(x, y, z)) || overlapsPlayer(x, y, z)) return;
+            setBlock(x, y, z, selected);
+        } else return;
+
+        setBlocks([...visible.values()]);
     };
 
     return (
-        <instancedMesh ref={ref} args={[undefined, undefined, 20000]} onPointerDown={onPointerDown}>
+        <instancedMesh ref={ref} args={[undefined, undefined, MAX]} onPointerDown={onPointerDown}>
             <boxGeometry />
             <meshStandardMaterial />
         </instancedMesh>
