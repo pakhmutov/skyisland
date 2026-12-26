@@ -11,7 +11,7 @@ import {
     Vector2,
     Vector3,
 } from 'three';
-import { POSES, W, key, overlapsPlayer, pickBlock, solid } from './world';
+import { POSES, W, key, overlapsPlayer, pickBlock, playerBody, solid } from './world';
 import { getEnergy, remotes, sendEdit, sendPush, sendSwing, showTired } from './net';
 import { isPlaying, isTouch, touch, touchActions } from './input';
 import { swingHand } from './swing';
@@ -74,6 +74,11 @@ function act(camera: Camera, dir: Vector3, can: Hands) {
 export function Builder({ selected }: { selected: number }) {
     const outline = useRef<LineSegments>(null);
     const camera = useThree((s) => s.camera);
+
+    // чтобы и другие видели, что у нас в руке
+    useEffect(() => {
+        playerBody.item = selected;
+    }, [selected]);
 
     useFrame(() => {
         for (const a of touchActions.splice(0)) {

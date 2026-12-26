@@ -15,7 +15,8 @@ const GRASS = 0,
     SAND = 4,
     LEAVES = 5;
 
-export type Block = { x: number; y: number; z: number; type: number };
+// near: 27 бит, какие клетки вокруг заняты. По ним шейдер темнит углы
+export type Block = { x: number; y: number; z: number; type: number; near: number };
 
 export const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
@@ -37,16 +38,28 @@ function refresh(x: number, y: number, z: number) {
     const k = key(x, y, z);
     const type = solid.get(k);
     const open = SIDES.some(([a, b, c]) => !solid.has(key(x + a, y + b, z + c)));
-    if (type !== undefined && open) visible.set(k, { x, y, z, type });
+    if (type !== undefined && open) visible.set(k, { x, y, z, type, near: getNear(x, y, z) });
     else visible.delete(k);
+}
+
+function getNear(x: number, y: number, z: number) {
+    let near = 0;
+    for (let i = 0; i < 27; i++) {
+        const dx = (i % 3) - 1,
+            dy = (Math.floor(i / 3) % 3) - 1,
+            dz = Math.floor(i / 9) - 1;
+        if (solid.has(key(x + dx, y + dy, z + dz))) near |= 1 << i;
+    }
+    return near;
 }
 
 // type = null убирает блок
 export function setBlock(x: number, y: number, z: number, type: number | null) {
     if (type === null) solid.delete(key(x, y, z));
     else solid.set(key(x, y, z), type);
-    refresh(x, y, z);
-    SIDES.forEach(([a, b, c]) => refresh(x + a, y + b, z + c));
+    // соседи по углам тоже: у них меняется затенение
+    for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) refresh(x + a, y + b, z + c);
 }
 
 // ---------- остров ----------
@@ -142,7 +155,7 @@ export const POSES = [
     { h: 0.8, eye: 0.6, speed: 1.6 },
 ];
 export const playerPos = new Vector3();
-export const playerBody = { pose: STAND };
+export const playerBody = { pose: STAND, item: 0 }; // item: какой блок в руке
 
 export function overlapsPlayer(x: number, y: number, z: number) {
     const p = playerPos;

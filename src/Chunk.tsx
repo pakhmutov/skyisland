@@ -7,11 +7,13 @@ const MAX = 50000; // сколько блоков можем нарисоват�
 
 const material = createBlockMaterial();
 const TILE_DATA = new Float32Array(MAX * 3);
+const NEAR_DATA = new Uint32Array(MAX);
 
 // только рисует мир, вся логика в Builder и world
 export function Chunk() {
     const ref = useRef<InstancedMesh>(null);
     const tiles = useRef<InstancedBufferAttribute>(null);
+    const near = useRef<InstancedBufferAttribute>(null);
     const blocks = useSyncExternalStore(subscribeWorld, getBlocks);
 
     useLayoutEffect(() => {
@@ -25,9 +27,11 @@ export function Chunk() {
             mesh.setMatrixAt(i, dummy.matrix);
             const [top, side, bottom] = BLOCK_TILES[b.type];
             tiles.current!.setXYZ(i, top, side, bottom);
+            near.current!.setX(i, b.near);
         }
         mesh.instanceMatrix.needsUpdate = true;
         tiles.current!.needsUpdate = true;
+        near.current!.needsUpdate = true;
         mesh.computeBoundingSphere();
     }, [blocks]);
 
@@ -38,6 +42,11 @@ export function Chunk() {
                     ref={tiles}
                     attach="attributes-tiles"
                     args={[TILE_DATA, 3]}
+                />
+                <instancedBufferAttribute
+                    ref={near}
+                    attach="attributes-aNear"
+                    args={[NEAR_DATA, 1]}
                 />
             </boxGeometry>
         </instancedMesh>

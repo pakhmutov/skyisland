@@ -7,6 +7,7 @@ import { Hand } from './Hand';
 import { Hotbar } from './Hotbar';
 import { Hud } from './Hud';
 import { Menu } from './Menu';
+import { Particles } from './Particles';
 import { Player } from './Player';
 import { Players } from './Players';
 import { Sky } from './Sky';
@@ -48,7 +49,8 @@ export default function App() {
                 <Chunk />
                 <Player />
                 <Builder selected={selected} />
-                <Hand />
+                <Hand selected={selected} />
+                <Particles />
                 <Players />
                 <Sky />
                 {import.meta.env.DEV && <Stats />}

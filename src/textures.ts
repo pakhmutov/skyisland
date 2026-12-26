@@ -1,4 +1,6 @@
 import {
+    BoxGeometry,
+    BufferAttribute,
     DataArrayTexture,
     MeshLambertMaterial,
     NearestFilter,
@@ -112,39 +114,78 @@ function createTexture() {
     return texture;
 }
 
+const tileMap = { value: createTexture() };
+
+const VERTEX_HEAD = `#include <common>
+    attribute vec3 tiles; // верх, бок, низ
+    varying vec3 vTile;
+    varying float vShade;
+    #ifdef USE_INSTANCING
+        attribute uint aNear;
+        float taken(ivec3 o) {
+            int i = (o.x + 1) + (o.y + 1) * 3 + (o.z + 1) * 9;
+            return float((aNear >> uint(i)) & 1u);
+        }
+    #endif`;
+
+const VERTEX_BODY = `#include <begin_vertex>
+    vec2 tileUv = uv;
+    vShade = 1.0;
+    #ifdef USE_INSTANCING
+        // у каждого блока свой поворот текстуры и чуть своя яркость, чтобы узор не повторялся
+        float rnd = fract(sin(dot(instanceMatrix[3].xyz, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        if (abs(normal.y) > 0.5) {
+            if (rnd > 0.5) tileUv = tileUv.yx;
+            if (fract(rnd * 4.0) > 0.5) tileUv.x = 1.0 - tileUv.x;
+        } else if (rnd > 0.5) tileUv.x = 1.0 - tileUv.x;
+        vShade = 0.92 + 0.12 * fract(rnd * 7.0);
+
+        // затенение углов: чем больше соседей у вершины, тем темнее
+        ivec3 n = ivec3(normal);
+        ivec3 c = ivec3(sign(position));
+        ivec3 a = n.x != 0 ? ivec3(0, c.y, 0) : ivec3(c.x, 0, 0);
+        ivec3 b = n.z != 0 ? ivec3(0, c.y, 0) : ivec3(0, 0, c.z);
+        float s1 = taken(n + a), s2 = taken(n + b), s3 = taken(n + a + b);
+        float dark = s1 + s2 > 1.5 ? 3.0 : s1 + s2 + s3;
+        vShade *= 1.0 - dark * 0.17;
+    #endif
+    vTile = vec3(tileUv, normal.y > 0.5 ? tiles.x : normal.y < -0.5 ? tiles.z : tiles.y);`;
+
 // обычный материал со светом и тенями, но цвет берём из нужного слоя
 export function createBlockMaterial() {
     const material = new MeshLambertMaterial();
-    const tileMap = { value: createTexture() };
     material.onBeforeCompile = (shader) => {
         shader.uniforms.tileMap = tileMap;
         shader.vertexShader = shader.vertexShader
-            .replace(
-                '#include <common>',
-                `#include <common>
-        attribute vec3 tiles; // верх, бок, низ
-        varying vec3 vTile;`,
-            )
-            .replace(
-                '#include <begin_vertex>',
-                `#include <begin_vertex>
-        vTile = vec3(uv, normal.y > 0.5 ? tiles.x : normal.y < -0.5 ? tiles.z : tiles.y);`,
-            );
+            .replace('#include <common>', VERTEX_HEAD)
+            .replace('#include <begin_vertex>', VERTEX_BODY);
         shader.fragmentShader = shader.fragmentShader
             .replace(
                 '#include <common>',
                 `#include <common>
-        uniform highp sampler2DArray tileMap;
-        varying vec3 vTile;`,
+                uniform highp sampler2DArray tileMap;
+                varying vec3 vTile;
+                varying float vShade;`,
             )
             .replace(
                 '#include <map_fragment>',
-                `
-        diffuseColor *= texture(tileMap, vec3(vTile.xy, floor(vTile.z + 0.5)));`,
+                `diffuseColor *= texture(tileMap, vec3(vTile.xy, floor(vTile.z + 0.5)));
+                diffuseColor.rgb *= vShade;`,
             );
     };
     return material;
 }
+
+// отдельный кубик с текстурой блока: в руке у себя и у других игроков
+const geometries = BLOCK_TILES.map((tiles) => {
+    const geometry = new BoxGeometry();
+    const count = geometry.attributes.position.count;
+    const data = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) data.set(tiles, i * 3);
+    geometry.setAttribute('tiles', new BufferAttribute(data, 3));
+    return geometry;
+});
+export const blockGeometry = (type: number) => geometries[type] ?? geometries[0];
 
 // картинка блока для хотбара
 export const BLOCK_ICONS = BLOCK_TILES.map(([, side]) => {

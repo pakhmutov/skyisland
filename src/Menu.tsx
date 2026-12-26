@@ -264,6 +264,14 @@ export function Menu() {
                         value={settings.mouse}
                         onChange={(mouse) => changeSettings({ mouse })}
                     />
+                    <label style={{ textAlign: 'left' }}>
+                        <input
+                            type="checkbox"
+                            checked={settings.bob}
+                            onChange={(e) => changeSettings({ bob: e.target.checked })}
+                        />{' '}
+                        View bobbing
+                    </label>
                     <button
                         style={greyButton}
                         onClick={() => {

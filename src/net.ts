@@ -1,8 +1,16 @@
 import { stopPlaying } from './input';
 import { ENERGY_MAX, refill } from './rules';
-import { commitWorld, resetWorld, setBlock } from './world';
+import { commitWorld, key, resetWorld, setBlock, solid } from './world';
 
-export type Remote = { x: number; y: number; z: number; ry: number; rx: number; pose: number };
+export type Remote = {
+    x: number;
+    y: number;
+    z: number;
+    ry: number;
+    rx: number;
+    pose: number;
+    item: number;
+};
 type Edit = [x: number, y: number, z: number, type: number | null];
 
 // при разработке сервер отдельно на 3001, в проде игра и вебсокеты на одном адресе
@@ -105,6 +113,16 @@ function getKey() {
     return browserKey;
 }
 
+// блок сломали: Particles рассыпает крошки
+type BreakListener = (x: number, y: number, z: number, type: number) => void;
+const breakListeners = new Set<BreakListener>();
+export const onBreak = (fn: BreakListener) => {
+    breakListeners.add(fn);
+    return () => {
+        breakListeners.delete(fn);
+    };
+};
+
 let socket: WebSocket | null = null;
 let myId = '';
 
@@ -164,7 +182,11 @@ export function connect() {
                 commitWorld();
             }
             if (m.t === 'block') {
-                setBlock(...(m.edit as Edit));
+                const [x, y, z, type] = m.edit as Edit;
+                const old = solid.get(key(x, y, z));
+                if (type === null && old !== undefined)
+                    breakListeners.forEach((fn) => fn(x, y, z, old));
+                setBlock(x, y, z, type);
                 commitWorld();
             }
             if (m.t === 'reset') {

@@ -20,7 +20,15 @@ const PUSH_COOLDOWN = 400,
 const RESET_EVERY = Number(process.env.RESET_MS ?? 60 * 60 * 1000); // откат мира раз в час
 const LIMIT = 64; // дальше от центра строить нельзя
 
-type Player = { x: number; y: number; z: number; ry: number; rx: number; pose: number };
+type Player = {
+    x: number;
+    y: number;
+    z: number;
+    ry: number;
+    rx: number;
+    pose: number;
+    item: number;
+};
 type Edit = [x: number, y: number, z: number, type: number | null];
 
 // ключ браузера -> кто им сейчас играет. Один браузер, один персонаж
@@ -191,9 +199,9 @@ function parse(raw: string) {
     }
 }
 
-function onMove(id: string, { x, y, z, ry, rx, pose }: Player) {
+function onMove(id: string, { x, y, z, ry, rx, pose, item }: Player) {
     if ([x, y, z, ry, rx].every(Number.isFinite) && Number.isInteger(pose) && POSES[pose]) {
-        players.set(id, { x, y, z, ry, rx, pose });
+        players.set(id, { x, y, z, ry, rx, pose, item: BLOCK_TYPES[item] ? item : 0 });
     }
 }
 

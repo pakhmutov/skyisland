@@ -1,3 +1,6 @@
+// как мы движемся: пишет Player, читает Hand
+export const motion = { phase: 0, amp: 0, vy: 0 };
+
 const SWING_MS = 260;
 
 let last = -Infinity;
